@@ -1,5 +1,5 @@
 {
- "_note": "Growth form and usual habitat of each native genus in the regional records (Tairāwhiti, Hawke's Bay, Northland), set by hand (NZTCS has no growth form). habitat: forest = forest interior or understorey; both = forest and open or scrub (pioneers, edge species); open = grassland, scrub, rock, riverbed; wetland; coast. Used to keep forest-only plants out of the Open list, and to re-stage NVS plots (canopy tree = mature forest indicator; canopy tree, small tree, shrub and tree fern = woody). species entries override their genus. Check and correct freely.",
+ "_note": "Growth form and usual habitat of each native genus in the regional records (Tairāwhiti, Hawke's Bay, Northland, Otago), set by hand (NZTCS has no growth form). habitat: forest = forest interior or understorey; both = forest and open or scrub (pioneers, edge species); open = grassland, scrub, rock, riverbed; wetland; coast. Used to keep forest-only plants out of the Open list, and to re-stage NVS plots (canopy tree = mature forest indicator; canopy tree, small tree, shrub and tree fern = woody). species entries override their genus. Check and correct freely.",
  "genera": {
   "Abrodictyum": [
    "fern",
@@ -28,6 +28,10 @@
   "Acrothamnus": [
    "shrub",
    "open"
+  ],
+  "Actinotus": [
+   "herb",
+   "wetland"
   ],
   "Adenochilus": [
    "herb",
@@ -73,6 +77,14 @@
    "shrub",
    "open"
   ],
+  "Anemanthele": [
+   "graminoid",
+   "both"
+  ],
+  "Anemonastrum": [
+   "herb",
+   "open"
+  ],
   "Anisotome": [
    "herb",
    "open"
@@ -109,6 +121,10 @@
    "herb",
    "wetland"
   ],
+  "Argyrotegium": [
+   "herb",
+   "open"
+  ],
   "Aristotelia": [
    "small tree",
    "both"
@@ -132,6 +148,10 @@
   "Astelia": [
    "epiphyte",
    "forest"
+  ],
+  "Atriplex": [
+   "herb",
+   "coast"
   ],
   "Australina": [
    "herb",
@@ -172,6 +192,10 @@
   "Bolboschoenus": [
    "graminoid",
    "wetland"
+  ],
+  "Botrychium": [
+   "fern",
+   "open"
   ],
   "Brachyglottis": [
    "shrub",
@@ -251,6 +275,10 @@
   ],
   "Centipeda": [
    "herb",
+   "wetland"
+  ],
+  "Centrolepis": [
+   "graminoid",
    "wetland"
   ],
   "Ceodes": [
@@ -353,6 +381,10 @@
    "herb",
    "forest"
   ],
+  "Cystopteris": [
+   "fern",
+   "both"
+  ],
   "Dacrycarpus": [
    "canopy tree",
    "forest"
@@ -405,6 +437,10 @@
    "fern",
    "forest"
   ],
+  "Discaria": [
+   "shrub",
+   "open"
+  ],
   "Disphyma": [
    "herb",
    "coast"
@@ -412,6 +448,14 @@
   "Dodonaea": [
    "shrub",
    "both"
+  ],
+  "Dolichoglottis": [
+   "herb",
+   "open"
+  ],
+  "Donatia": [
+   "herb",
+   "wetland"
   ],
   "Doodia": [
    "fern",
@@ -473,6 +517,10 @@
    "herb",
    "open"
   ],
+  "Eryngium": [
+   "herb",
+   "coast"
+  ],
   "Euchiton": [
    "herb",
    "open"
@@ -483,6 +531,10 @@
   ],
   "Euphrasia": [
    "herb",
+   "open"
+  ],
+  "Exocarpos": [
+   "shrub",
    "open"
   ],
   "Festuca": [
@@ -517,6 +569,10 @@
    "graminoid",
    "both"
   ],
+  "Gaimardia": [
+   "graminoid",
+   "wetland"
+  ],
   "Gastrodia": [
    "herb",
    "forest"
@@ -544,6 +600,10 @@
   "Geum": [
    "herb",
    "both"
+  ],
+  "Gingidia": [
+   "herb",
+   "open"
   ],
   "Gleichenia": [
    "fern",
@@ -573,11 +633,19 @@
    "herb",
    "wetland"
   ],
+  "Haastia": [
+   "herb",
+   "open"
+  ],
   "Halocarpus": [
    "canopy tree",
    "both"
   ],
   "Haloragis": [
+   "herb",
+   "open"
+  ],
+  "Hectorella": [
    "herb",
    "open"
   ],
@@ -701,6 +769,10 @@
    "aquatic",
    "wetland"
   ],
+  "Lepidium": [
+   "herb",
+   "open"
+  ],
   "Lepidosperma": [
    "graminoid",
    "open"
@@ -765,6 +837,10 @@
    "herb",
    "open"
   ],
+  "Liparophyllum": [
+   "herb",
+   "wetland"
+  ],
   "Litsea": [
    "canopy tree",
    "forest"
@@ -824,6 +900,10 @@
   "Manoao": [
    "canopy tree",
    "forest"
+  ],
+  "Marsippospermum": [
+   "graminoid",
+   "wetland"
   ],
   "Mazus": [
    "herb",
@@ -887,6 +967,10 @@
   ],
   "Myoporum": [
    "small tree",
+   "coast"
+  ],
+  "Myosotidium": [
+   "herb",
    "coast"
   ],
   "Myosotis": [
@@ -953,6 +1037,10 @@
    "graminoid",
    "wetland"
   ],
+  "Oreostylidium": [
+   "herb",
+   "wetland"
+  ],
   "Orthoceras": [
    "herb",
    "open"
@@ -970,6 +1058,14 @@
    "coast"
   ],
   "Ozothamnus": [
+   "shrub",
+   "open"
+  ],
+  "Pachycladon": [
+   "herb",
+   "open"
+  ],
+  "Pachystegia": [
    "shrub",
    "open"
   ],
@@ -1153,6 +1249,10 @@
    "fern",
    "forest"
   ],
+  "Puccinellia": [
+   "graminoid",
+   "coast"
+  ],
   "Pyrrosia": [
    "epiphyte",
    "forest"
@@ -1187,6 +1287,10 @@
   ],
   "Rorippa": [
    "herb",
+   "wetland"
+  ],
+  "Rostkovia": [
+   "graminoid",
    "wetland"
   ],
   "Rubus": [
@@ -1293,6 +1397,10 @@
    "herb",
    "both"
   ],
+  "Stenostachys": [
+   "graminoid",
+   "both"
+  ],
   "Sticherus": [
    "fern",
    "both"
@@ -1316,6 +1424,10 @@
   "Syzygium": [
    "canopy tree",
    "forest"
+  ],
+  "Taraxacum": [
+   "herb",
+   "open"
   ],
   "Tetragonia": [
    "herb",
@@ -1368,6 +1480,10 @@
   "Urtica": [
    "herb",
    "both"
+  ],
+  "Utricularia": [
+   "herb",
+   "wetland"
   ],
   "Veronica": [
    "shrub",
@@ -1538,6 +1654,10 @@
   "Olearia solandri": [
    "shrub",
    "coast"
+  ],
+  "Stylidium subulatum": [
+   "herb",
+   "wetland"
   ]
  },
  "_layers_note": "Layers a plant can occupy, for the page's layer columns and filter. layer_of_form is the default for each growth form; layers overrides it for a genus or species (species first), where a plant commonly fills more than one layer, e.g. kanuka forms the canopy of regenerating stands but sits under taller trees in mature forest.",

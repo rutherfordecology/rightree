@@ -16,6 +16,7 @@ Writes to data/env/<name>/:
     lcdb_classes.json   code -> class name
 """
 import json
+import time
 import os
 import sys
 from pathlib import Path
@@ -44,12 +45,24 @@ def fetch(bbox_nztm):
     url = f"https://lris.scinfo.org.nz/services;key={key()}/wfs/layer-{LAYER}/"
     feats, start = [], 0
     while True:
-        r = requests.get(url, params={
-            "service": "WFS", "version": "2.0.0", "request": "GetFeature",
-            "typeNames": f"layer-{LAYER}", "outputFormat": "json",
-            "srsName": "EPSG:2193", "count": PAGE, "startIndex": start,
-            "bbox": ",".join(f"{v:.0f}" for v in bbox_nztm) + ",EPSG:2193",
-        }, timeout=300)
+        # LRIS sometimes runs out of database connections and answers 400
+        # or 5xx; wait and try again rather than give up.
+        for attempt in range(8):
+            try:
+                r = requests.get(url, params={
+                    "service": "WFS", "version": "2.0.0", "request": "GetFeature",
+                    "typeNames": f"layer-{LAYER}", "outputFormat": "json",
+                    "srsName": "EPSG:2193", "count": PAGE, "startIndex": start,
+                    "bbox": ",".join(f"{v:.0f}" for v in bbox_nztm) + ",EPSG:2193",
+                }, timeout=300)
+            except requests.RequestException as e:
+                print(f"  {type(e).__name__}; retrying", flush=True)
+                time.sleep(30 * (attempt + 1))
+                continue
+            if r.status_code == 200 or "connection" not in r.text.lower():
+                break
+            print("  LRIS busy; retrying", flush=True)
+            time.sleep(30 * (attempt + 1))
         if r.status_code != 200:
             # Never print the URL: it contains the key.
             sys.exit(f"LRIS returned HTTP {r.status_code}: {r.text[:300]}")
@@ -68,7 +81,23 @@ def main():
         prof, shape, transform, crs = ref.profile.copy(), ref.shape, ref.transform, ref.crs
     l, b, r, t = transform_bounds("EPSG:4326", crs, *bbox)
     m = margin_km * 1000
-    feats = fetch((l - m, b - m, r + m, t + m))
+    # LRIS refuses deep paging (past about 80,000 polygons), so a large
+    # region is fetched in a 3 x 3 grid of pieces, dropping polygons that
+    # straddle two pieces and come back twice.
+    l, b, r, t = l - m, b - m, r + m, t + m
+    n = 3
+    feats, seen = [], set()
+    for i in range(n):
+        for j in range(n):
+            piece = (l + (r - l) * i / n, b + (t - b) * j / n,
+                     l + (r - l) * (i + 1) / n, b + (t - b) * (j + 1) / n)
+            print(f"piece {i * n + j + 1} of {n * n}", flush=True)
+            for f in fetch(piece):
+                fid = f.get("id") or json.dumps(f["properties"], sort_keys=True)
+                if fid not in seen:
+                    seen.add(fid)
+                    feats.append(f)
+    print(f"{len(feats):,} polygons in all", flush=True)
 
     gj = {"type": "FeatureCollection",
           "crs": {"type": "name", "properties": {"name": "EPSG:2193"}},

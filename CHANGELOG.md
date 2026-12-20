@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.23.0 (December 2026)
+
+- **Otago.** Ōtākou is the fourth region, the whole of it: GBIF download
+  doi:10.15468/dl.g9nvhz (234,612 records, 99,902 native kept, including
+  3,026 NVS plot visits), NZEnvDS, LCDB v6 and FENZ wetlands, with 16 more
+  native-status overrides.
+- **Growth forms for Otago's plants.** 29 more genera, such as matagouri
+  (*Discaria*, 658 records), *Hectorella*, *Dolichoglottis*, *Donatia* and
+  *Pachystegia*, plus *Stylidium subulatum* as NVS names it.
+- **LCDB downloads are retried.** `fetch_lcdb.py` fetches in a 3×3 grid and
+  tries again when the LRIS database times out.
+- **`build_site.py` runs again.** The `CNAME` string had a line break in it
+  since v0.22.2.
+
 ## v0.22.2 (November 2026)
 
 - **New address: rightree.rutherfordecology.co.nz.** `build_site.py` writes
