@@ -57,7 +57,7 @@ button.run { width: 100%; padding: 9px 12px; }
 #downloads.off { border-left-color: var(--rule); }
 .dl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .dl-head .hint { margin-left: auto; }
-.dl-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dl-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .dl-row button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; white-space: normal; text-align: left; }
 .dl-row button span { font-size: 11.5px; color: var(--grey); font-weight: 400; }
 @media (max-width: 700px) { .dl-row { grid-template-columns: 1fr; } }
@@ -195,6 +195,7 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
     <div class="dl-head"><span class="dz-icon" aria-hidden="true">⇩</span> <b>Download results</b>
       <span class="hint" id="dlHint">Available after Predict.</span></div>
     <div class="dl-row">
+      <button id="dlReport" disabled title="Maps, what sets each unit apart, and species lists with likelihoods"><b>Site report</b><span>Word</span></button>
       <button id="dlCheck" disabled title="Expected and likely species as a Word field checklist"><b>Plant checklist</b><span>Word</span></button>
       <button id="dlCsv" disabled title="Species lists for every unit and stage"><b>Species lists</b><span>CSV</span></button>
       <button id="dlGeo" disabled title="Units with their model inputs, as GeoJSON"><b>Units map</b><span>GeoJSON</span></button>
@@ -315,7 +316,7 @@ const map = L.map("map").setView([-38.4, 177.9], 9);
 const tile = {maxZoom: 19, keepBuffer: 4};
 const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {...tile, attribution: "&copy; OpenStreetMap contributors"});
 const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {...tile, attribution: "&copy; Esri, Maxar, Earthstar Geographics"});
-const grey = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png", {...tile, attribution: "&copy; OpenStreetMap contributors &copy; CARTO"});
+const grey = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}", {...tile, maxNativeZoom: 16, attribution: "Esri, HERE, Garmin, &copy; OpenStreetMap contributors"});
 const topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {...tile, maxZoom: 17, attribution: "&copy; OpenTopoMap (CC-BY-SA)"});
 sat.addTo(map);   // aerial imagery by default
 L.control.layers({"Map": osm, "Satellite": sat, "Greyscale": grey, "Topo": topo}, {}, {position: "topleft"}).addTo(map);
@@ -324,6 +325,7 @@ const drawn = L.featureGroup().addTo(map);
 const resultLayer = L.layerGroup().addTo(map);
 const plotLayer = L.layerGroup().addTo(map);
 let pendingFile = null, current = null, editing = null;
+let REGIONS = {}, currentRegion = null;   // set when the site loads and at each Predict
 
 L.drawLocal.draw.handlers.polygon.tooltip.start = "Click to start drawing.";
 L.drawLocal.draw.handlers.polygon.tooltip.cont = "Click to continue drawing.";
@@ -420,7 +422,7 @@ function deleteArea() {
   if (editing && editing.editing) editing.editing.disable();
   editing = null; pendingFile = null; current = null;
   drawn.clearLayers(); resultLayer.clearLayers(); drawPlots(null);
-  document.querySelector("#dlCsv").disabled = true; document.querySelector("#dlGeo").disabled = true; document.querySelector("#dlCheck").disabled = true;
+  document.querySelector("#dlCsv").disabled = true; document.querySelector("#dlGeo").disabled = true; document.querySelector("#dlCheck").disabled = true; document.querySelector("#dlReport").disabled = true;
   document.querySelector("#downloads").classList.add("off"); document.querySelector("#dlHint").textContent = "Available after Predict.";
   document.querySelector("#results").innerHTML = EMPTY_RESULTS;
   document.querySelector("#name").value = "";
@@ -679,6 +681,310 @@ $("#dlGeo").onclick = () => {
   save(JSON.stringify(fc), `rightree_${current.id}_units.geojson`, "application/geo+json");
 };
 
+// ── Site report (Word) ───────────────────────────────────────────────────
+// Rutherford Ecology header, three location maps (New Zealand, region, site
+// with its units) drawn on Esri's light grey basemap, what sets each unit apart
+// with its model inputs, then each unit's species lists with Expected and
+// Likely above a marked cut-off and Possible below it.
+const NZ_BOUNDS = [[-47.4, 166.2], [-34.2, 178.8]];   // [[south, west], [north, east]]
+// House style (Workflow/skills/visual-style.md): slate for structure, dark
+// green for the brand only, grey for secondary text, Calibri, no tints.
+const BRAND = {url: "rutherfordecology.co.nz", logo: "brand/rutherford-ecology-white.png", logoW: 1286, logoH: 245};
+
+// Web Mercator, in pixels at zoom z (256-pixel tiles)
+const mercX = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
+const mercY = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * 2 ** z; };
+function geoBounds(gj) {
+  let s = 90, w = 180, n = -90, e = -180;
+  const walk = c => typeof c[0] === "number" ? (s = Math.min(s, c[1]), n = Math.max(n, c[1]), w = Math.min(w, c[0]), e = Math.max(e, c[0])) : c.forEach(walk);
+  const feats = gj.type === "FeatureCollection" ? gj.features : [gj.type === "Feature" ? gj : {geometry: gj}];
+  feats.forEach(f => f.geometry && walk(f.geometry.coordinates));
+  return [[s, w], [n, e]];
+}
+const loadTile = src => new Promise(res => { const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+
+// A map panel: w x h display pixels, drawn at 2x. bounds are fitted with a
+// margin; draw(ctx, project, mPerPx) adds the overlays.
+async function mapPanel(w, h, bounds, draw, pad = 0.12) {
+  const S = 2, cv = document.createElement("canvas"); cv.width = w * S; cv.height = h * S;
+  const ctx = cv.getContext("2d"); ctx.scale(S, S);
+  const [[s, wl], [n, e]] = bounds;
+  const dx = mercX(e, 0) - mercX(wl, 0) || 1e-6, dy = mercY(s, 0) - mercY(n, 0) || 1e-6;
+  const zf = Math.min(Math.log2(w * (1 - 2 * pad) / dx), Math.log2(h * (1 - 2 * pad) / dy), 17);
+  const zi = Math.max(0, Math.min(16, Math.round(zf))), k = 2 ** (zf - zi);   // the grey basemap stops at 16
+  const cx = (mercX(wl, zf) + mercX(e, zf)) / 2, cy = (mercY(s, zf) + mercY(n, zf)) / 2;
+  const x0 = cx - w / 2, y0 = cy - h / 2;   // top-left, in pixels at zf
+  ctx.fillStyle = "#f2f0ec"; ctx.fillRect(0, 0, w, h);
+  const ts = 256 * k, jobs = [], max = 2 ** zi;
+  for (let tx = Math.floor(x0 / ts); tx <= Math.floor((x0 + w) / ts); tx++)
+    for (let ty = Math.max(0, Math.floor(y0 / ts)); ty <= Math.min(max - 1, Math.floor((y0 + h) / ts)); ty++) {
+      const wx = ((tx % max) + max) % max;
+      jobs.push(loadTile(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${zi}/${ty}/${wx}`)
+        .then(im => im && ctx.drawImage(im, tx * ts - x0, ty * ts - y0, ts + 0.5, ts + 0.5)));
+    }
+  await Promise.all(jobs);
+  const project = (lon, lat) => [mercX(lon, zf) - x0, mercY(lat, zf) - y0];
+  const mPerPx = 40075016.7 * Math.cos((s + n) / 2 * Math.PI / 180) / (256 * 2 ** zf);
+  draw(ctx, project, mPerPx);
+  ctx.font = "8px Arial"; ctx.textAlign = "right"; ctx.fillStyle = "rgba(255,255,255,.8)";
+  const att = "Basemap: Esri, HERE, Garmin, © OpenStreetMap contributors", tw = ctx.measureText(att).width;
+  ctx.fillRect(w - tw - 6, h - 12, tw + 6, 12); ctx.fillStyle = "#555"; ctx.fillText(att, w - 3, h - 3);
+  ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+function pathGeo(ctx, project, gj) {
+  const ring = r => r.forEach(([x, y], i) => { const [px, py] = project(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+  const geom = g => g.type === "Polygon" ? g.coordinates.forEach(r => { ring(r); ctx.closePath(); })
+    : g.type === "MultiPolygon" ? g.coordinates.forEach(p => p.forEach(r => { ring(r); ctx.closePath(); })) : null;
+  ctx.beginPath();
+  (gj.type === "FeatureCollection" ? gj.features.map(f => f.geometry) : [gj.type === "Feature" ? gj.geometry : gj]).forEach(g => g && geom(g));
+}
+function siteMarker(ctx, [x, y], r) {
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.fillStyle = AREA_COLOUR; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = "#fff"; ctx.stroke();
+}
+function scaleBar(ctx, mPerPx, h) {
+  const target = 110 * mPerPx, p = 10 ** Math.floor(Math.log10(target));
+  const m = [5, 2, 1].map(f => f * p).find(v => v <= target) || p, len = m / mPerPx;
+  ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillRect(8, h - 30, len + 16, 22);
+  ctx.strokeStyle = "#222"; ctx.lineWidth = 1.5; ctx.beginPath();
+  ctx.moveTo(16, h - 16); ctx.lineTo(16, h - 12); ctx.lineTo(16 + len, h - 12); ctx.lineTo(16 + len, h - 16); ctx.stroke();
+  ctx.fillStyle = "#222"; ctx.font = "9px Arial"; ctx.textAlign = "left";
+  ctx.fillText(m >= 1000 ? m / 1000 + " km" : m + " m", 16, h - 19);
+}
+async function reportMaps(j, region) {
+  const units = j.units_geojson, multi = j.units.length > 1;
+  const sb = geoBounds(units), mid = [(sb[0][1] + sb[1][1]) / 2, (sb[0][0] + sb[1][0]) / 2];
+  const rgj = region && region.geojson;
+  const nz = mapPanel(330, 330, NZ_BOUNDS, (ctx, pr) => {
+    if (rgj) { pathGeo(ctx, pr, rgj); ctx.fillStyle = "rgba(47,79,79,.25)"; ctx.fill("evenodd"); ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1; ctx.stroke(); }
+    siteMarker(ctx, pr(...mid), 5);
+  }, 0.04);
+  const reg = mapPanel(330, 330, rgj ? geoBounds(rgj) : sb, (ctx, pr) => {
+    if (rgj) { pathGeo(ctx, pr, rgj); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+    pathGeo(ctx, pr, units); ctx.fillStyle = AREA_COLOUR; ctx.fill("evenodd");
+    siteMarker(ctx, pr(...mid), 5);
+  }, 0.06);
+  const site = mapPanel(680, 440, sb, (ctx, pr, mPerPx) => {
+    for (const f of units.features) {
+      const c = multi ? UNIT_COLOURS[(f.properties.unit - 1) % 4] : AREA_COLOUR;
+      pathGeo(ctx, pr, f); ctx.globalAlpha = .45; ctx.fillStyle = c; ctx.fill("evenodd");
+      ctx.globalAlpha = 1; ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
+    }
+    pathGeo(ctx, pr, units); ctx.strokeStyle = AREA_COLOUR; ctx.lineWidth = 2.5;   // outer edge of the site
+    if (!multi) ctx.stroke();
+    if (multi) {   // one label per unit, inside its largest patch
+      const done = new Set();
+      ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const f of units.features) {
+        const u = f.properties.unit; if (done.has(u)) continue; done.add(u);
+        let lp = f.properties.label;
+        if (!lp) { const b = geoBounds(f); lp = [(b[0][1] + b[1][1]) / 2, (b[0][0] + b[1][0]) / 2]; }
+        const [x, y] = pr(...lp), t = "Unit " + u, tw = ctx.measureText(t).width;
+        ctx.fillStyle = "#fff"; ctx.fillRect(x - tw / 2 - 5, y - 9, tw + 10, 18);
+        ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1; ctx.strokeRect(x - tw / 2 - 5, y - 9, tw + 10, 18);
+        ctx.fillStyle = "#000"; ctx.fillText(t, x, y);
+      }
+      ctx.textBaseline = "alphabetic";
+    }
+    scaleBar(ctx, mPerPx, 440);
+    ctx.fillStyle = "#222"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center";   // north arrow
+    ctx.beginPath(); ctx.moveTo(660, 14); ctx.lineTo(654, 30); ctx.lineTo(666, 30); ctx.closePath(); ctx.fill();
+    ctx.fillText("N", 660, 44);
+  }, 0.08);
+  return Promise.all([nz, reg, site]);
+}
+
+async function reportDocx(j) {
+  const D = await loadDocx();
+  const {Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle,
+         AlignmentType, PageNumber, Header, Footer, TabStopType, HeadingLevel} = D;
+  const region = REGIONS[currentRegion] || null;
+  setStatus("Drawing the maps for the report…");
+  const [nzPng, regPng, sitePng] = await reportMaps(j, region);
+  setStatus("Writing the report…");
+  const multi = j.units.length > 1;
+  const site = document.querySelector("#name").value.trim() || j.site || "Site";
+  const ha = j.units.reduce((a, u) => a + u.ha, 0);
+  const today = new Date().toLocaleDateString("en-NZ", {day: "numeric", month: "long", year: "numeric"});
+  const ver = document.querySelector("#ver").textContent;
+  const FONT = "Calibri", SLATE = "2F4F4F", GREEN = "0A3F26", GREY = "5F6B66", RULE = "C8C8C8";
+  const logo = new Uint8Array(await (await fetch(BRAND.logo)).arrayBuffer());
+  const hex = u => UNIT_COLOURS[(u - 1) % 4].slice(1);
+  const run = (text, o = {}) => new TextRun({text, font: FONT, size: o.size || 18, bold: o.bold, italics: o.italics, color: o.color, characterSpacing: o.spacing});
+  const para = (runs, o = {}) => new Paragraph({children: Array.isArray(runs) ? runs : [runs], spacing: {before: o.before ?? 0, after: o.after ?? 80},
+    keepNext: o.keepNext, alignment: o.align, border: o.border, tabStops: o.tabs, shading: o.shading});
+  const head = (text, o = {}) => para(run(text, {bold: true, size: o.size || 26, color: o.color || SLATE}), {before: o.before ?? 240, after: 100, keepNext: true});
+  const none = {style: BorderStyle.NONE, size: 0, color: "FFFFFF"};
+  const thin = {style: BorderStyle.SINGLE, size: 2, color: RULE};
+  // A4 with 15 mm margins: 11906 - 2 * 850 = 10206 twips across
+  const PAGE_M = 850, W = 11906 - 2 * PAGE_M;
+  const margins = {top: 30, bottom: 30, left: 60, right: 60};
+  const cell = (children, w, o = {}) => new TableCell({children: Array.isArray(children) ? children : [children],
+    width: {size: w, type: WidthType.DXA}, margins, borders: o.borders || {top: none, left: none, right: none, bottom: thin},
+    shading: o.fill ? {type: ShadingType.CLEAR, color: "auto", fill: o.fill} : undefined, columnSpan: o.span, verticalAlign: o.valign});
+  const img = (data, w, h) => new ImageRun({type: "png", data, transformation: {width: w, height: h}});
+  const cap = t => para(run(t, {size: 15, color: GREY}), {after: 0, align: AlignmentType.CENTER});
+
+  // ── Header and footer: Rutherford Ecology on every page
+  const LH = 30, band = {top: none, left: none, right: none, bottom: none};
+  const header = new Header({children: [new Table({width: {size: W, type: WidthType.DXA}, columnWidths: [Math.floor(W / 2), W - Math.floor(W / 2)],
+    rows: [new TableRow({cantSplit: true, children: [
+      new TableCell({width: {size: Math.floor(W / 2), type: WidthType.DXA}, borders: band, verticalAlign: "center",
+        shading: {type: ShadingType.CLEAR, color: "auto", fill: GREEN}, margins: {top: 120, bottom: 120, left: 200, right: 0},
+        children: [para(run(BRAND.url, {size: 16, color: "FFFFFF"}), {after: 0})]}),
+      new TableCell({width: {size: W - Math.floor(W / 2), type: WidthType.DXA}, borders: band, verticalAlign: "center",
+        shading: {type: ShadingType.CLEAR, color: "auto", fill: GREEN}, margins: {top: 120, bottom: 120, left: 0, right: 200},
+        children: [para(img(logo, Math.round(LH * BRAND.logoW / BRAND.logoH), LH), {after: 0, align: AlignmentType.RIGHT})]})]})]})]});
+  const footer = new Footer({children: [para([run("Rightree native plant report: " + site + "\t", {size: 15, color: GREY}),
+    new TextRun({children: [PageNumber.CURRENT], font: FONT, size: 15, color: GREY})], {after: 0, tabs: [{type: TabStopType.RIGHT, position: W}],
+    border: {top: {style: BorderStyle.SINGLE, size: 6, color: SLATE, space: 4}}})]});
+
+  const body = [];
+  // ── Title
+  body.push(para(run("Native plant report", {size: 22, color: GREY, bold: true}), {before: 240, after: 20}),
+    para(run(site, {bold: true, size: 44, color: GREEN}), {after: 60}),
+    para(run([region ? region.label : null, ha.toLocaleString() + " ha", multi ? j.units.length + " units" : "one unit",
+      "Rightree " + ver, today].filter(Boolean).join(" · "), {color: GREY, size: 18}), {after: 160}),
+    para(run("Which native plants belong on this site, judged from what grows in environmentally similar places in the region. " +
+      "The site is split into units of similar climate, terrain and soil; each unit is matched separately with survey plots and " +
+      "records, and gets its own species lists. A starting list to check on the ground, not a survey.", {size: 18}), {after: 120}));
+
+  // ── Location maps
+  body.push(head("Location", {before: 120}));
+  const half = Math.floor(W / 2);
+  const noB = {top: none, left: none, right: none, bottom: none};
+  body.push(new Table({width: {size: half * 2, type: WidthType.DXA}, columnWidths: [half, half], rows: [
+    new TableRow({cantSplit: true, children: [
+      cell([para(img(nzPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap("New Zealand")], half, {borders: noB}),
+      cell([para(img(regPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap(region ? region.label : "Region")], half, {borders: noB})]})]}),
+    para(img(sitePng, 680, 440), {before: 120, after: 20, align: AlignmentType.CENTER}),
+    cap(multi ? "The site and its units" : "The site (one unit)"));
+  if (multi) body.push(para(j.units.flatMap(u => [run("■ ", {color: hex(u.unit), size: 22}),
+    run("Unit " + u.unit + " (" + u.ha.toLocaleString() + " ha)    ", {size: 17})]), {before: 60, after: 120, align: AlignmentType.CENTER}));
+
+  // ── Units: what sets each apart, then every model input side by side
+  body.push(head(multi ? "The units" : "The site"));
+  body.push(para(run(multi
+    ? `The site's 100 m grid cells were grouped into ${j.units.length} units that differ in climate, terrain and soil. Each unit is at least 10% of the site. ` +
+      "What sets each one apart is the inputs where it sits above or below every other unit."
+    : "The site's 100 m grid cells are similar enough in climate, terrain and soil to be treated as one unit.", {size: 18}), {after: 120}));
+  for (const u of j.units) {
+    const at = apartText(u, j.units);
+    const covers = Object.entries(u.covers).map(([k, v]) => k + " " + Math.round(v * 100) + "%").join(", ");
+    const pot = (u.potential || []).map(p => p.name + " " + Math.round(p.share * 100) + "%").join(", ");
+    body.push(para([...(multi ? [run("■ ", {color: hex(u.unit), size: 26})] : []),
+      run((multi ? "Unit " + u.unit + " · " : "") + u.ha.toLocaleString() + " ha", {bold: true, size: 22, color: SLATE})], {before: 140, after: 40, keepNext: true}));
+    const line = (label, text) => para([run(label + ": ", {bold: true}), run(text)], {after: 30, keepNext: true});
+    body.push(line("Climate and terrain", `${u.temp} °C mean, ${u.rain.toLocaleString()} mm rain a year, slope ${u.slope}°, ${u.coast_km} km from the coast` +
+      (u.wetland ? ", with a mapped natural wetland" : "")));
+    body.push(line("Land cover now", covers || "—"));
+    if (pot) body.push(line("Natural ecosystem", pot + " (Eco-index Ecosystem Projector)"));
+    if (at) body.push(line("Sets it apart", at));
+  }
+  // Attribute table: inputs down the side, units across, then a note on each
+  const diffKeys = new Set(multi ? j.units.flatMap(x => apart(x, j.units).map(a => a.k)) : []);
+  const nU = j.units.length, noteW = 3000, labW = 2900, valW = Math.floor((W - noteW - labW) / nU);
+  const aw = [labW, ...Array(nU).fill(valW), noteW];
+  const arows = [new TableRow({tableHeader: true, cantSplit: true, children: [
+    cell(para(run("Input", {bold: true, size: 16, color: "FFFFFF"}), {after: 0}), labW, {fill: SLATE}),
+    ...j.units.map(u => cell(para(run(multi ? "Unit " + u.unit : "Value", {bold: true, size: 16, color: "FFFFFF"}), {after: 0, align: AlignmentType.RIGHT}), valW, {fill: SLATE})),
+    cell(para(run("What it means", {bold: true, size: 16, color: "FFFFFF"}), {after: 0}), noteW, {fill: SLATE})]})];
+  const groups = Object.entries(j.groups).map(([g, ks]) => [GROUP_NAMES[g] || g, ks]).concat([["Wetland", [j.wetland_var]]]);
+  for (const [g, ks] of groups) {
+    arows.push(new TableRow({cantSplit: true, children: [cell(para(run(g, {bold: true, size: 17, color: SLATE}), {after: 0, keepNext: true}), W,
+      {span: nU + 2, borders: {top: none, left: none, right: none, bottom: {style: BorderStyle.SINGLE, size: 8, color: SLATE}}})]}));
+    for (const k of ks) {
+      const [label, , , note] = VARS[k] || [k], key = diffKeys.has(k);
+      arows.push(new TableRow({cantSplit: true, children: [
+        cell(para(run((key ? "► " : "") + label, {size: 16, bold: key}), {after: 0}), labW),
+        ...j.units.map(u => cell(para(run(fmtVal(u.attrs[k], k), {size: 16, bold: key}), {after: 0, align: AlignmentType.RIGHT}), valW)),
+        cell(para(run(note || "", {size: 14, color: GREY}), {after: 0}), noteW)]}));
+    }
+  }
+  body.push(head("Model inputs", {size: 20, before: 200}),
+    new Table({width: {size: aw.reduce((a, b) => a + b, 0), type: WidthType.DXA}, columnWidths: aw, rows: arows}),
+    para(run("Medians over each unit's 100 m cells. Climate, terrain and soil count equally in the match; distance to a natural wetland adds " +
+      "half a group." + (multi ? " Rows marked ► and in bold are what separates the units." : ""), {size: 15, color: GREY}), {before: 60, after: 120}));
+
+  // ── Species lists: Expected and Likely, a marked cut-off, then Possible
+  body.push(head("Species lists"));
+  body.push(para([run("Each list comes from the most similar survey plots (NVS) and records (iNaturalist, herbaria) in the region. ", {size: 17}),
+    run("Expected", {bold: true, size: 17}), run(": in 40% or more of the similar plots. ", {size: 17}),
+    run("Likely", {bold: true, size: 17}), run(": in 15% or more (at least 2 plots), or 3 or more records. ", {size: 17}),
+    run("Possible", {bold: true, size: 17}), run(": one plot or one or two records; it can grow there, but don't count on it. ", {size: 17}),
+    run("In each table a heavy green CUT-OFF line separates expected and likely species (above) from possible ones (below, in grey). ", {size: 17, bold: true, color: GREEN}),
+    run("Layers: C canopy, S subcanopy, U understorey, G ground cover, O climber or epiphyte. † threatened or at risk (NZTCS).", {size: 17})], {after: 120}));
+  const sw = [3100, 3000, 1250, 1150];
+  sw.push(W - sw.reduce((a, b) => a + b, 0));
+  for (const u of j.units) {
+    if (multi) body.push(para([run("■ ", {color: hex(u.unit), size: 28}), run("Unit " + u.unit + " · " + u.ha.toLocaleString() + " ha", {bold: true, size: 24, color: SLATE})],
+      {before: 240, after: 60, keepNext: true}));
+    for (const s of j.stages.filter(x => x.unit === u.unit)) {
+      const name = STAGE_SHORT[s.stage] || s.stage;
+      body.push(para([run(name, {bold: true, size: 21, color: SLATE}),
+        run(s.enough ? (s.tier === "close" ? "   Close matches" : "   Best available: no close matches, treat as a lead") : "", {size: 16, color: s.tier === "close" ? SLATE : GREY, bold: true})],
+        {before: 180, after: 20, keepNext: true}));
+      body.push(para(run((STAGE_HELP[name] || "") + ` Evidence: ${s.n_plots} plots and ${s.n_obs} records within ${s.limit}.`, {size: 15, color: GREY}), {after: 60, keepNext: true}));
+      if (!s.enough) { body.push(para(run("Not enough similar sites for a list, even allowing weaker matches.", {italics: true, size: 17}), {after: 80})); continue; }
+      const all = j.species.filter(r => r.unit === s.unit && r.stage === s.stage);
+      const usePlots = all.some(r => r.plot_freq > 0);
+      const rated = all.map(r => ({r, lk: likelihood(r, s)}));
+      const above = rated.filter(x => x.lk !== "Possible"), below = rated.filter(x => x.lk === "Possible");
+      const hdr = new TableRow({tableHeader: true, cantSplit: true, children: ["Name", "Scientific name", "Likelihood", usePlots ? "% of plots" : "% of records", "Layers"]
+        .map((h, i) => cell(para(run(h, {bold: true, size: 15, color: "FFFFFF"}), {after: 0, align: i === 3 ? AlignmentType.RIGHT : undefined}), sw[i], {fill: SLATE}))});
+      const spRow = ({r, lk}) => {
+        const dim = lk === "Possible" ? GREY : undefined, v = usePlots ? r.plot_freq : r.obs_share, ls = layersOf(r);
+        const nm = r.common_name || r.maori_name || "";
+        const sci = [run(r.species, {italics: true, size: 16, color: dim})];
+        if (THREAT(r.category)) sci.push(run(" † " + r.category, {size: 13, bold: true, color: dim}));
+        return new TableRow({cantSplit: true, children: [
+          cell(para(run(nm, {size: 16, color: dim}), {after: 0}), sw[0]),
+          cell(para(sci, {after: 0}), sw[1]),
+          cell(para(run(lk, {size: 16, bold: lk === "Expected", color: dim}), {after: 0}), sw[2]),
+          cell(para(run(pct(v) || (usePlots && r.obs_share ? pct(r.obs_share) + " rec." : "—"), {size: 16, color: dim}), {after: 0, align: AlignmentType.RIGHT}), sw[3]),
+          cell(para(run(LAYERS.filter(([k]) => ls.has(k)).map(l => l[1]).join(" "), {size: 16, color: dim}), {after: 0}), sw[4])]});
+      };
+      const thick = {style: BorderStyle.SINGLE, size: 24, color: GREEN};
+      const cut = new TableRow({cantSplit: true, children: [cell(para([run("CUT-OFF", {bold: true, size: 16, color: GREEN, spacing: 30}),
+        run("   ▲ " + above.length + " expected and likely    ▼ " + (below.length ? below.length + " possible only" : "no possible species"), {bold: true, size: 16, color: GREEN})],
+        {after: 0}), W, {span: 5, borders: {top: thick, bottom: thick, left: none, right: none}})]});
+      body.push(new Table({width: {size: W, type: WidthType.DXA}, columnWidths: sw,
+        rows: [hdr, ...above.map(spRow), cut, ...below.map(spRow)]}), para(run(""), {after: 60}));
+    }
+  }
+
+  // ── Method and sources
+  body.push(head("About these lists", {size: 20}),
+    para(run(`Similar means within ${j.max_d} on a 0–1 scale across climate, terrain and soil, and not far off in temperature, frost, rainfall or ` +
+      `distance to the coast; best-available lists go out to ${j.fallback_d}. Records on or near the site were left out so existing plantings don't ` +
+      "feed the list. Many NVS plots are decades old. Natives only. Check the lists on the ground before planting or reporting.", {size: 16}), {after: 80}),
+    para(run("Sources: GBIF.org occurrence download" + (region && region.doi ? " doi:" + region.doi : "") + " (NVS, iNaturalist NZ, NZ herbaria); " +
+      "environment: NZEnvDS v1.1; land cover: LCDB v6; wetlands: " + (region && region.wetlands || "FENZ") + "; potential ecosystems: Eco-index Ecosystem " +
+      "Projector (CC BY 4.0); names and threat status: NZTCS; basemap Esri, HERE, Garmin, © OpenStreetMap contributors. Made with Rightree " + ver +
+      " by Rutherford Ecology, " + BRAND.url + ".", {size: 14, color: GREY}), {after: 0}));
+
+  const doc = new Document({
+    creator: "Rutherford Ecology", title: "Native plant report: " + site,
+    styles: {default: {document: {run: {font: FONT, size: 18}}}},
+    sections: [{properties: {page: {size: {width: 11906, height: 16838}, margin: {top: PAGE_M, bottom: PAGE_M, left: PAGE_M, right: PAGE_M, header: 400, footer: 400}}},
+      headers: {default: header}, footers: {default: footer}, children: body}],
+  });
+  return Packer.toBlob(doc);
+}
+$("#dlReport").onclick = async () => {
+  const b = $("#dlReport"); b.disabled = true;
+  try {
+    const blob = await reportDocx(current);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "rightree_" + current.id + "_report.docx"; a.click();
+    setStatus("Report downloaded.");
+  } catch (err) { setStatus(err.message || String(err), true); }
+  finally { b.disabled = false; }
+};
+
 // ── Results ──────────────────────────────────────────────────────────────
 // What sets each unit apart: the inputs where it sits furthest from the
 // site's other units on the regional 0-1 scale the model uses.
@@ -717,7 +1023,8 @@ function attrsTable(u, units, groups, wvar) {
 }
 
 function show(j) {
-  current = j; $("#dlCsv").disabled = false; $("#dlGeo").disabled = false; $("#dlCheck").disabled = false;
+  current = j; currentRegion = $("#region").value;
+  $("#dlCsv").disabled = false; $("#dlGeo").disabled = false; $("#dlCheck").disabled = false; $("#dlReport").disabled = false;
   $("#downloads").classList.remove("off"); $("#dlHint").textContent = "For this prediction.";
   resultLayer.clearLayers(); drawPlots(null);
   const multi = j.units.length > 1;
@@ -887,7 +1194,7 @@ function drawPlots(s) {
 
 (async () => {
   const site = await (await fetch("site.json")).json();
-  const regions = site.regions;
+  const regions = site.regions; REGIONS = regions;
   if (site.version) document.querySelector("#ver").textContent = site.version;
   // Region: chosen on the welcome note or in the sidebar, remembered in this
   // browser. Switching shows its boundary and its data credits.

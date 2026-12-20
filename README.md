@@ -57,7 +57,8 @@ site (same tools as Occurd), or load a KML exported from Occurd, and press
 Predict. Distinct habitats are mapped as units, each with its model inputs
 and what sets it apart. Lists show by unit and stage, with the plots and
 records behind each list on the map, with species linked to
-LookLike. Download the species CSV, the units as GeoJSON, or a Word
+LookLike. Download a branded Word site report (maps, units, species lists
+with the likely/possible cut-off), the species CSV, the units as GeoJSON, or a Word
 plant checklist for the field.
 
 The model runs in the browser (Pyodide, in a Web Worker), so the site is

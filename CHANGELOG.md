@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.25.0 (December 2026)
+
+- **Site report (Word).** A new download with the Rutherford Ecology logo
+  band on every page, three location maps (New Zealand, the region, and the
+  site with its units, scale bar and north arrow), what sets each unit apart
+  with all its model inputs side by side, and each unit's species lists.
+  In every list a heavy green cut-off line separates expected and likely
+  species from possible ones, which follow in grey. Styled to the
+  Rutherford Ecology house style (Calibri; slate, dark green, grey).
+- **Greyscale basemap works again.** CARTO's tiles now need an API key and
+  came back stamped "API KEY REQUIRED"; the Greyscale layer (and the
+  report's maps) use Esri's light grey basemap instead.
+
 ## v0.24.0 (December 2026)
 
 - **East–west aspect.** Eastness (−1 west-facing, +1 east-facing) joins

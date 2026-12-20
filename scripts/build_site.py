@@ -62,6 +62,7 @@ def main():
 
     shutil.copy2(ROOT / "web" / "index.html", target / "index.html")
     shutil.copy2(ROOT / "web" / "worker.js", target / "worker.js")
+    shutil.copytree(ROOT / "web" / "brand", target / "brand")   # Rutherford Ecology logo for the report
     (target / "scripts").mkdir()
     for f in PY:
         shutil.copy2(ROOT / "scripts" / f, target / "scripts" / f)
