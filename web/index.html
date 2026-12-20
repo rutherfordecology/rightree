@@ -28,10 +28,29 @@ body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font); di
 header { padding: 14px 18px 12px; background: var(--slate); color: #fff; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) header { background: #263b27; } }
 header h1 .ver { font-size: 12px; font-weight: 500; opacity: .75; margin-left: 4px; }
-header h1 .by { font-size: 13px; font-weight: 500; opacity: .9; margin-left: 6px; }
+header h1 .by { font-size: 13px; font-weight: 400; opacity: .9; margin-left: 6px; }
+/* Rutherford Ecology wordmark, as in the brand files: bold Rutherford, light ecology */
+.brand b { font-weight: 800; letter-spacing: .1px; }
+.brand i { font-style: normal; font-weight: 300; }
+header .links { display: flex; gap: 14px; margin-top: 6px; font-size: 12.5px; }
+header .links a, header .links button { color: #fff; opacity: .9; text-decoration: underline; text-underline-offset: 2px;
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+header .links a:hover, header .links button:hover { opacity: 1; background: none; }
+/* Collapsible sidebar sections */
+.sec-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none;
+  font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sec-head:hover { background: none; }
+.sec-head .chev { margin-left: auto; font-size: 12px; color: var(--grey); transition: transform .15s; }
+.collapsed .sec-head .chev { transform: rotate(-90deg); }
+.collapsed .sec-body { display: none; }
+#controls .sec-head { font-weight: 600; }
+#controls.collapsed { padding-bottom: 10px; }
+#downloads.collapsed .dl-head { margin-bottom: 0; }
 header h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .2px; }
 header p { margin: 2px 0 0; font-size: 13px; opacity: .85; }
 #controls { padding: 12px 18px; border-bottom: 1px solid var(--rule); display: grid; gap: 8px; }
+#controls .sec-body { display: grid; gap: 8px; }
+#controls.collapsed .sec-body { display: none; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 input[type=text], select { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--rule); border-radius: 0;
   background: var(--bg); color: var(--ink); font: inherit; }
@@ -57,6 +76,7 @@ button.run { width: 100%; padding: 9px 12px; }
 #downloads.off { border-left-color: var(--rule); }
 .dl-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .dl-head .hint { margin-left: auto; }
+.dl-head .chev { margin-left: 4px; }
 .dl-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .dl-row button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; white-space: normal; text-align: left; }
 .dl-row button span { font-size: 11.5px; color: var(--grey); font-weight: 400; }
@@ -72,11 +92,14 @@ button.run { width: 100%; padding: 9px 12px; }
 #status { font-size: 13px; }
 #status.err { color: var(--threat); }
 #results { flex: 1; overflow-y: auto; padding: 4px 18px 24px; }
-#credits { border-top: 1px solid var(--rule); padding: 6px 18px 8px; font-size: 12px; color: var(--grey); max-height: 45vh; overflow-y: auto; }
-#credits summary { cursor: pointer; font-weight: 600; }
-#credits ul { margin: 6px 0; padding-left: 16px; }
-#credits li { margin: 3px 0; }
-#credits a { color: var(--grey); }
+#about .box { max-width: 620px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+#about .body { overflow-y: auto; }
+#about h3 { margin: 14px 0 6px; font-size: 14px; color: var(--slate); }
+#about ul { margin: 4px 0; padding-left: 18px; }
+#about li { margin: 4px 0; font-size: 13px; }
+#about .apps li { list-style: none; margin-left: -18px; }
+#about .apps span { display: block; color: var(--grey); font-size: 12.5px; }
+#about .by-line { font-size: 15px; }
 .empty { color: var(--grey); padding: 10px 0; }
 .empty ol { padding-left: 18px; }
 .unit { border: 1px solid var(--rule); margin: 14px 0; }
@@ -135,13 +158,13 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 #map { height: 100%; }
 #busy { position: absolute; inset: 0; background: rgba(0,0,0,.25); display: none; align-items: center; justify-content: center; z-index: 1300; }
 #busy div { background: var(--bg); color: var(--ink); padding: 14px 18px; border: 1px solid var(--slate); }
-#welcome, #reportAsk { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-#welcome .box, #reportAsk .box { background: var(--bg); color: var(--ink); border: 1px solid var(--slate); max-width: 460px; width: 100%; }
-#welcome h2, #reportAsk h2 { margin: 0; padding: 14px 18px 12px; background: var(--slate); color: #fff; font-size: 18px; }
-#welcome .body, #reportAsk .body { padding: 14px 18px 16px; }
-#welcome p, #reportAsk p { margin: 0 0 10px; }
-#welcome .actions, #reportAsk .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-#welcome .primary, #reportAsk .primary { background: var(--slate); color: #fff; }
+#welcome, #reportAsk, #about { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
+#welcome .box, #reportAsk .box, #about .box { background: var(--bg); color: var(--ink); border: 1px solid var(--slate); max-width: 460px; width: 100%; }
+#welcome h2, #reportAsk h2, #about h2 { margin: 0; padding: 14px 18px 12px; background: var(--slate); color: #fff; font-size: 18px; }
+#welcome .body, #reportAsk .body, #about .body { padding: 14px 18px 16px; }
+#welcome p, #reportAsk p, #about p { margin: 0 0 10px; }
+#welcome .actions, #reportAsk .actions, #about .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+#welcome .primary, #reportAsk .primary, #about .primary { background: var(--slate); color: #fff; }
 #reportAsk .opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--rule); cursor: pointer; }
 #reportAsk .opt input { margin-top: 3px; }
 #reportAsk .opt span { display: block; font-size: 12.5px; color: var(--grey); }
@@ -178,9 +201,13 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 <body>
 <aside id="side">
   <header>
-    <h1>Rightree <span id="ver" class="ver"></span> <span class="by">by Rutherford Ecology</span></h1>
+    <h1>Rightree <span id="ver" class="ver"></span> <span class="by">by <span class="brand"><b>Rutherford</b> <i>ecology</i></span></span></h1>
+    <div class="links"><button id="aboutBtn" aria-haspopup="dialog">About and data sources</button>
+      <a href="https://buymeacoffee.com/rutherfordecology" target="_blank" rel="noopener">☕ Buy me a coffee</a></div>
   </header>
   <div id="controls">
+    <button class="sec-head" aria-expanded="true">Site and region<span class="chev" aria-hidden="true">▾</span></button>
+    <div class="sec-body">
     <div class="row">
       <input id="name" type="text" placeholder="Site name (optional)">
       <select id="region" title="Region data"></select>
@@ -192,12 +219,13 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
     <input id="file" type="file" accept=".kml,.kmz,.geojson,.json" hidden>
     <div id="polyList"></div>
     <button id="run" class="primary run" disabled>Predict</button>
+    </div>
     <div id="status" class="hint">Draw an area with the polygon or rectangle tool on the map, or load a file.</div>
   </div>
   <section id="downloads" class="off" aria-label="Download results">
-    <div class="dl-head"><span class="dz-icon" aria-hidden="true">⇩</span> <b>Download results</b>
-      <span class="hint" id="dlHint">Available after Predict.</span></div>
-    <div class="dl-row">
+    <button class="sec-head dl-head" aria-expanded="true"><span class="dz-icon" aria-hidden="true">⇩</span> <b>Download results</b>
+      <span class="hint" id="dlHint">Available after Predict.</span><span class="chev" aria-hidden="true">▾</span></button>
+    <div class="dl-row sec-body">
       <button id="dlReport" disabled title="Maps, what sets each unit apart, and species lists with likelihoods"><b>Site report</b><span>Word</span></button>
       <button id="dlCheck" disabled title="Expected and likely species as a Word field checklist"><b>Plant checklist</b><span>Word</span></button>
       <button id="dlCsv" disabled title="Species lists for every unit and stage"><b>Species lists</b><span>CSV</span></button>
@@ -218,24 +246,6 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
       <p>Species names open in LookLike.</p>
     </div>
   </div>
-  <details id="credits">
-    <summary>Data sources and credits</summary>
-    <ul>
-      <li><b>Species records:</b> <span id="gbifCite">GBIF.org occurrence download</span>, including the National Vegetation Survey
-        Databank (NVS, Manaaki Whenua – Landcare Research; CC BY-NC 4.0), iNaturalist NZ and New Zealand herbaria.
-        NVS data are for non-commercial use.</li>
-      <li><b>Environment:</b> New Zealand Environmental Data Stack (NZEnvDS) v1.1, McCarthy et al. 2021; CC BY 4.0.</li>
-      <li><b>Land cover:</b> Land Cover Database v6 (LCDB), Manaaki Whenua – Landcare Research, via LRIS; CC BY 4.0.</li>
-      <li><b>Wetlands:</b> <span id="wetCite">Gisborne District Council Regional Wetland Assessment 2022 (Morphum Environmental); CC BY 4.0.</span></li>
-      <li><b>Potential natural ecosystems:</b> this work uses a derivative of “Ecosystem Projector for NZ” by
-        <a href="https://eco-index.nz/" target="_blank" rel="noopener">Eco-index</a> (based on Potential Natural Vegetation,
-        Manaaki Whenua), used under CC BY 4.0; gridded to 100 m.</li>
-      <li><b>Names and threat status:</b> New Zealand Threat Classification System (Department of Conservation) and the
-        New Zealand Organisms Register.</li>
-      <li><b>Region boundary:</b> © OpenStreetMap contributors (ODbL). Basemaps as credited on the map.</li>
-    </ul>
-    <p>Rightree by Rutherford Ecology. Predictions are a starting list to check on the ground, not a survey.</p>
-  </details>
 </aside>
 <div id="mapwrap">
   <div id="map"></div>
@@ -257,6 +267,43 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
         for next time. Each site then loads a few MB of map data.</p>
       <p>On a mobile connection you may want to wait for Wi-Fi.</p>
       <div class="actions"><button id="welcomeLater">Not now</button><button id="welcomeOk" class="primary">Accept and load</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="about" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+  <div class="box">
+    <h2 id="aboutTitle">About Rightree</h2>
+    <div class="body">
+      <p class="by-line">Made by <a href="https://www.rutherfordecology.co.nz/" target="_blank" rel="noopener" class="brand"><b>Rutherford</b> <i>ecology</i></a>.</p>
+      <p>Rightree lists the native plants that belong on a piece of land. It splits your site into units of similar climate,
+        terrain and soil, finds the most similar places in the region with survey plots and plant records, and lists what grows
+        there: for mature forest, regenerating scrub, open ground and wetland. The model runs in your browser; nothing you draw
+        leaves your computer.</p>
+      <p>Predictions are a starting list to check on the ground, not a survey.</p>
+      <h3>Data sources</h3>
+    <ul>
+      <li><b>Species records:</b> <span id="gbifCite">GBIF.org occurrence download</span>, including the National Vegetation Survey
+        Databank (NVS, Manaaki Whenua – Landcare Research; CC BY-NC 4.0), iNaturalist NZ and New Zealand herbaria.
+        NVS data are for non-commercial use.</li>
+      <li><b>Environment:</b> New Zealand Environmental Data Stack (NZEnvDS) v1.1, McCarthy et al. 2021; CC BY 4.0.</li>
+      <li><b>Land cover:</b> Land Cover Database v6 (LCDB), Manaaki Whenua – Landcare Research, via LRIS; CC BY 4.0.</li>
+      <li><b>Wetlands:</b> <span id="wetCite">Gisborne District Council Regional Wetland Assessment 2022 (Morphum Environmental); CC BY 4.0.</span></li>
+      <li><b>Potential natural ecosystems:</b> this work uses a derivative of “Ecosystem Projector for NZ” by
+        <a href="https://eco-index.nz/" target="_blank" rel="noopener">Eco-index</a> (based on Potential Natural Vegetation,
+        Manaaki Whenua), used under CC BY 4.0; gridded to 100 m.</li>
+      <li><b>Names and threat status:</b> New Zealand Threat Classification System (Department of Conservation) and the
+        New Zealand Organisms Register.</li>
+      <li><b>Region boundary:</b> © OpenStreetMap contributors (ODbL). Basemaps as credited on the map.</li>
+    </ul>
+      <h3>More from Rutherford ecology</h3>
+      <ul class="apps">
+        <li><a href="https://occurd.rutherfordecology.co.nz/" target="_blank" rel="noopener"><b>occurd.</b></a><span>Draw a polygon, pull the biodiversity occurrence records inside it, export as CSV, GeoJSON or KML.</span></li>
+        <li><a href="https://occurd.rutherfordecology.co.nz/but-is-it-threatened/" target="_blank" rel="noopener"><b>but is it threatened?</b></a><span>Paste a species list, get its New Zealand threat classification back.</span></li>
+        <li><a href="https://occurd.rutherfordecology.co.nz/looklike/" target="_blank" rel="noopener"><b>LookLike</b></a><span>A visual species photo browser: build a list and flick through the pictures.</span></li>
+      </ul>
+      <p style="margin-top:12px"><a href="https://buymeacoffee.com/rutherfordecology" target="_blank" rel="noopener">☕ Buy me a coffee</a> if Rightree saved you some time.</p>
+      <div class="actions"><button id="aboutClose" class="primary">Close</button></div>
     </div>
   </div>
 </div>
@@ -1065,6 +1112,14 @@ async function reportDocx(j, withPossible) {
   });
   return Packer.toBlob(doc);
 }
+// Sidebar sections fold away to give the results more room.
+document.querySelectorAll(".sec-head").forEach(h => h.onclick = () => {
+  const sec = h.parentElement, shut = sec.classList.toggle("collapsed");
+  h.setAttribute("aria-expanded", String(!shut));
+});
+$("#aboutBtn").onclick = () => { $("#about").style.display = "flex"; $("#about .body").scrollTop = 0; $("#aboutClose").focus({preventScroll: true}); };
+$("#aboutClose").onclick = () => { $("#about").style.display = "none"; };
+$("#about").onclick = e => { if (e.target.id === "about") $("#about").style.display = "none"; };
 // How many species each choice gives: distinct species per stage, rated by
 // their best likelihood across the units (as the report merges them).
 function reportCounts(j) {

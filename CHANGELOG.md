@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.31.0 (December 2026)
+
+- **About, and Buy me a coffee.** The header has "About and data sources"
+  (what Rightree does, every data source and licence, a link to Rutherford
+  ecology and its other tools) and a Buy me a coffee link. The data credits
+  moved from the bottom of the sidebar into About.
+- **Rutherford ecology wordmark** as in the brand files: bold Rutherford,
+  light ecology.
+- **Fold away the sidebar sections.** "Site and region" and "Download
+  results" each fold up from their heading, to give the results more room.
+  The status line stays in view.
+
 ## v0.30.0 (December 2026)
 
 - **Clearer notes on the model inputs.** Coldest-month minimum, water
