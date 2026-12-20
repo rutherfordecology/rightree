@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.30.0 (December 2026)
+
+- **Clearer notes on the model inputs.** Coldest-month minimum, water
+  deficit, vapour pressure deficit, solar radiation, wind, topographic
+  wetness and topographic position now say what they measure, which way is
+  higher, and a typical range. Topographic position is in metres (height
+  above or below the eight surrounding cells, per the NZEnvDS layer
+  description). Wind is a relative scale: its source gives no unit.
+
 ## v0.29.0 (December 2026)
 
 - **Soil classes say what they mean.** Each soil class number now shows its
