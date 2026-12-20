@@ -305,16 +305,26 @@ const VARS = {
   topo_wetness: ["Topographic wetness", "", 1, "higher where water collects"],
   topo_position: ["Topographic position", "", 1, "negative in gullies, positive on ridges"],
   distance_coast: ["Distance to coast", "km", 1],
-  soil_drainage: ["Soil drainage", "class", 0, "1 very poor … 5 well drained"],
+  soil_drainage: ["Soil drainage", "class", 0, "class 1 very poorly drained … 5 well drained"],
   soil_pH: ["Soil pH", "", 1],
-  soil_age: ["Soil age", "class", 0, "1 youngest (recent alluvium)"],
-  soil_particleSize: ["Soil particle size", "class", 0, "class 1–5"],
-  soil_acidP: ["Acid-soluble phosphorus", "class", 0, "class 1–4"],
-  soil_calcium: ["Exchangeable calcium", "class", 0, "class 1–4"],
-  soil_induration: ["Induration", "class", 0, "class 1–4, how hard the parent rock is"],
+  soil_age: ["Soil age", "class", 0, "class 1 younger soils (such as recent alluvium), 2 older"],
+  soil_particleSize: ["Soil particle size", "class", 0, "class 1 finest (silt and clay) … 5 coarsest (boulders)"],
+  soil_acidP: ["Acid-soluble phosphorus", "class", 0, "class 1 very low … 5 very high"],
+  soil_calcium: ["Exchangeable calcium", "class", 0, "class 1 low … 4 very high"],
+  soil_induration: ["Induration", "class", 0, "how hard the parent rock is: class 1 not hardened … 5 very strongly hardened"],
   distance_wetland: ["Distance to natural wetland", "m", 0]
 };
 const GROUP_NAMES = {climate: "Climate", terrain: "Terrain", soil: "Soil"};
+// Names of the soil classes (LENZ / Fundamental Soil Layers), shown beside
+// the class number. Particle size runs from finest (1) to coarsest (5).
+const CLASS_NAMES = {
+  soil_drainage: ["", "very poor", "poor", "imperfect", "moderately well", "well drained"],
+  soil_age: ["", "younger", "older"],
+  soil_particleSize: ["", "silt and clay", "sand", "gravel", "coarse gravel", "boulders"],
+  soil_acidP: ["", "very low", "low", "medium", "high", "very high"],
+  soil_calcium: ["", "low", "medium", "high", "very high"],
+  soil_induration: ["", "not hardened", "weakly", "moderately", "strongly", "very strongly"]
+};
 const THREAT = c => c && !/Not Threatened|Introduced|Data Deficient|Not Assessed|^nan$/i.test(c);
 
 const $ = s => document.querySelector(s);
@@ -325,6 +335,8 @@ function fmtVal(v, k) {
   if (v == null) return "—";
   const [, unit, dp] = VARS[k] || ["", "", 1];
   if (k === "distance_coast") v = v / 1000;
+  const cn = CLASS_NAMES[k] && CLASS_NAMES[k][Math.round(v)];
+  if (cn) return Math.round(v) + " · " + cn;
   return (+v).toLocaleString(undefined, {minimumFractionDigits: dp, maximumFractionDigits: dp}) + (unit && unit !== "class" ? " " + unit : "");
 }
 
