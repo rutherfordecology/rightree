@@ -135,13 +135,16 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 #map { height: 100%; }
 #busy { position: absolute; inset: 0; background: rgba(0,0,0,.25); display: none; align-items: center; justify-content: center; z-index: 1300; }
 #busy div { background: var(--bg); color: var(--ink); padding: 14px 18px; border: 1px solid var(--slate); }
-#welcome { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
-#welcome .box { background: var(--bg); color: var(--ink); border: 1px solid var(--slate); max-width: 460px; width: 100%; }
-#welcome h2 { margin: 0; padding: 14px 18px 12px; background: var(--slate); color: #fff; font-size: 18px; }
-#welcome .body { padding: 14px 18px 16px; }
-#welcome p { margin: 0 0 10px; }
-#welcome .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-#welcome .primary { background: var(--slate); color: #fff; }
+#welcome, #reportAsk { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
+#welcome .box, #reportAsk .box { background: var(--bg); color: var(--ink); border: 1px solid var(--slate); max-width: 460px; width: 100%; }
+#welcome h2, #reportAsk h2 { margin: 0; padding: 14px 18px 12px; background: var(--slate); color: #fff; font-size: 18px; }
+#welcome .body, #reportAsk .body { padding: 14px 18px 16px; }
+#welcome p, #reportAsk p { margin: 0 0 10px; }
+#welcome .actions, #reportAsk .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+#welcome .primary, #reportAsk .primary { background: var(--slate); color: #fff; }
+#reportAsk .opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--rule); cursor: pointer; }
+#reportAsk .opt input { margin-top: 3px; }
+#reportAsk .opt span { display: block; font-size: 12.5px; color: var(--grey); }
 #welcome .regpick { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; font-weight: 600; }
 #welcome .regpick select { flex: 1; }
 
@@ -254,6 +257,20 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
         for next time. Each site then loads a few MB of map data.</p>
       <p>On a mobile connection you may want to wait for Wi-Fi.</p>
       <div class="actions"><button id="welcomeLater">Not now</button><button id="welcomeOk" class="primary">Accept and load</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="reportAsk" role="dialog" aria-modal="true" aria-labelledby="reportAskTitle">
+  <div class="box">
+    <h2 id="reportAskTitle">Site report</h2>
+    <div class="body">
+      <p>Which species should the lists include?</p>
+      <label class="opt"><input type="radio" name="repSpecies" value="likely" checked>
+        <div><b>Expected and likely only</b><span id="repLikelyN">The species with good evidence. A shorter report.</span></div></label>
+      <label class="opt"><input type="radio" name="repSpecies" value="all">
+        <div><b>Include possible species</b><span id="repAllN">Everything, with a cut-off line between likely and possible.</span></div></label>
+      <div class="actions"><button id="reportCancel">Cancel</button><button id="reportGo" class="primary">Download report</button></div>
     </div>
   </div>
 </div>
@@ -823,7 +840,7 @@ async function reportMaps(j, region) {
   return {maps: [a, b, c], aroundKm: km(v2.extent)};
 }
 
-async function reportDocx(j) {
+async function reportDocx(j, withPossible) {
   const D = await loadDocx();
   const {Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle,
          AlignmentType, PageNumber, Header, Footer, TabStopType, PageOrientation} = D;
@@ -874,7 +891,7 @@ async function reportDocx(j) {
   body.push(para(run("Native plant report", {size: 22, color: GREY, bold: true}), {before: 240, after: 20}),
     para(run(site, {bold: true, size: 44, color: GREEN}), {after: 60}),
     para(run([region ? region.label : null, ha.toLocaleString() + " ha", multi ? j.units.length + " units" : "one unit",
-      "Rightree " + ver, today].filter(Boolean).join(" · "), {color: GREY, size: 18}), {after: 160}),
+      withPossible ? "all species" : "expected and likely species", "Rightree " + ver, today].filter(Boolean).join(" · "), {color: GREY, size: 18}), {after: 160}),
     para(run("Which native plants belong on this site, judged from what grows in environmentally similar places in the region. " +
       "The site is split into units of similar climate, terrain and soil; each unit is matched separately with survey plots and " +
       "records, and gets its own species lists. A starting list to check on the ground, not a survey.", {size: 18}), {after: 120}));
@@ -947,8 +964,11 @@ async function reportDocx(j) {
     run("Expected", {bold: true, size: sz}), run(": in 40% or more of the similar plots. ", {size: sz}),
     run("Likely", {bold: true, size: sz}), run(": in 15% or more (at least 2 plots), or 3 or more records. ", {size: sz}),
     run("Possible", {bold: true, size: sz}), run(": one plot or one or two records; it can grow there, but don't count on it. ", {size: sz}),
-    run("The heavy green CUT-OFF line in each table separates species that are expected or likely" + (multi ? " in at least one unit" : "") +
-      " (above) from those that are only possible (below, in grey). ", {size: sz, bold: true, color: GREEN}),
+    withPossible
+      ? run("The heavy green CUT-OFF line in each table separates species that are expected or likely" + (multi ? " in at least one unit" : "") +
+          " (above) from those that are only possible (below, in grey). ", {size: sz, bold: true, color: GREEN})
+      : run("This report lists only species that are expected or likely" + (multi ? " in at least one unit" : "") +
+          "; possible ones are left out and counted under each table. ", {size: sz, bold: true, color: GREEN}),
     run("Percentages are the share of similar plots that recorded the species (or of records, marked rec.). Ticks show the layers a plant fills. " +
       "† threatened or at risk (NZTCS).", {size: sz})], {after: 160}));
   const LAYER_NAMES = {canopy: "Canopy", subcanopy: "Subcanopy", understorey: "Understorey", ground: "Ground cover", other: "Climber or epiphyte"};
@@ -1005,7 +1025,9 @@ async function reportDocx(j) {
         (below.length ? below.length + " possible only" : "no possible species"), {bold: true, size: 16, color: GREEN})],
       {after: 0}), tw, {span: nCols, borders: {top: thick, bottom: thick, left: none, right: none}})]});
     body2.push(new Table({width: {size: tw, type: WidthType.DXA}, columnWidths: sw,
-      rows: [hdr, ...above.map(row), cut, ...below.map(row)]}), para(run(""), {after: 60}));
+      rows: withPossible ? [hdr, ...above.map(row), cut, ...below.map(row)] : [hdr, ...above.map(row)]}),
+      withPossible || !below.length ? para(run(""), {after: 60})
+        : para(run(below.length + " possible species left out. Download the report with possible species to see them.", {size: 15, color: GREY}), {before: 40, after: 60}));
   }
 
   // ── Method and sources
@@ -1031,12 +1053,34 @@ async function reportDocx(j) {
   });
   return Packer.toBlob(doc);
 }
-$("#dlReport").onclick = async () => {
+// How many species each choice gives: distinct species per stage, rated by
+// their best likelihood across the units (as the report merges them).
+function reportCounts(j) {
+  const best = new Map();
+  for (const r of j.species) {
+    const s = stageOf(r, j);
+    if (!s || !s.enough) continue;
+    const k = (STAGE_SHORT[r.stage] || r.stage) + "|" + r.species, lk = LK_RANK[likelihood(r, s)];
+    best.set(k, Math.min(best.get(k) ?? 9, lk));
+  }
+  const v = [...best.values()];
+  return {likely: v.filter(x => x < LK_RANK.Possible).length, all: v.length};
+}
+$("#dlReport").onclick = () => {
+  const n = reportCounts(current);
+  $("#repLikelyN").textContent = `The species with good evidence: ${n.likely} entries across the stage lists. A shorter report.`;
+  $("#repAllN").textContent = `All ${n.all} entries, with a cut-off line between likely and possible.`;
+  $("#reportAsk").style.display = "flex"; $("#reportGo").focus();
+};
+$("#reportCancel").onclick = () => { $("#reportAsk").style.display = "none"; };
+$("#reportGo").onclick = async () => {
+  $("#reportAsk").style.display = "none";
+  const withPossible = document.querySelector('input[name="repSpecies"]:checked').value === "all";
   const b = $("#dlReport"); b.disabled = true;
   try {
-    const blob = await reportDocx(current);
+    const blob = await reportDocx(current, withPossible);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "rightree_" + current.id + "_report.docx"; a.click();
+    a.href = URL.createObjectURL(blob); a.download = "rightree_" + current.id + (withPossible ? "_report_all.docx" : "_report.docx"); a.click();
     setStatus("Report downloaded.");
   } catch (err) { setStatus(err.message || String(err), true); }
   finally { b.disabled = false; }

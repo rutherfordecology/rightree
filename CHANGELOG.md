@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.28.0 (December 2026)
+
+- **Choose how long the report is.** Site report now asks first: expected
+  and likely species only (the default, about half the pages), or all
+  species with the cut-off line. The box shows how many entries each gives.
+  The short report notes under each table how many possible species it left
+  out.
+
 ## v0.27.0 (December 2026)
 
 - **Report species lists: one list per stage, on landscape pages.** Instead
