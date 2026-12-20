@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.29.0 (December 2026)
+
+- **Soil classes say what they mean.** Each soil class number now shows its
+  name, in the app and the report (for example "3 · gravel", "4 · strongly"),
+  and each note gives both ends of the scale. Particle size runs from finest
+  (1, silt and clay) to coarsest (5, boulders). The notes for phosphorus and
+  induration said classes 1–4; the data and LENZ have 1–5.
+
 ## v0.28.0 (December 2026)
 
 - **Choose how long the report is.** Site report now asks first: expected
