@@ -682,8 +682,8 @@ $("#dlGeo").onclick = () => {
 };
 
 // ── Site report (Word) ───────────────────────────────────────────────────
-// Rutherford Ecology header, three location maps (New Zealand, region, site
-// with its units) drawn on Esri's light grey basemap, what sets each unit apart
+// Rutherford Ecology header, three location maps (region, surroundings, site
+// with its units) on Esri aerial imagery, what sets each unit apart
 // with its model inputs, then each unit's species lists with Expected and
 // Likely above a marked cut-off and Possible below it.
 const NZ_BOUNDS = [[-47.4, 166.2], [-34.2, 178.8]];   // [[south, west], [north, east]]
@@ -704,35 +704,51 @@ function geoBounds(gj) {
 const loadTile = src => new Promise(res => { const im = new Image(); im.crossOrigin = "anonymous";
   im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
 
-// A map panel: w x h display pixels, drawn at 2x. bounds are fitted with a
-// margin; draw(ctx, project, mPerPx) adds the overlays.
-async function mapPanel(w, h, bounds, draw, pad = 0.12) {
-  const S = 2, cv = document.createElement("canvas"); cv.width = w * S; cv.height = h * S;
-  const ctx = cv.getContext("2d"); ctx.scale(S, S);
+// A map view: fit bounds (with a margin) into w x h display pixels. Returns
+// the zoom, the top-left in pixels, and the [[s, w], [n, e]] actually shown.
+function fitView(w, h, bounds, pad) {
   const [[s, wl], [n, e]] = bounds;
   const dx = mercX(e, 0) - mercX(wl, 0) || 1e-6, dy = mercY(s, 0) - mercY(n, 0) || 1e-6;
-  const zf = Math.min(Math.log2(w * (1 - 2 * pad) / dx), Math.log2(h * (1 - 2 * pad) / dy), 17);
-  const zi = Math.max(0, Math.min(16, Math.round(zf))), k = 2 ** (zf - zi);   // the grey basemap stops at 16
+  const zf = Math.min(Math.log2(w * (1 - 2 * pad) / dx), Math.log2(h * (1 - 2 * pad) / dy), 18);
   const cx = (mercX(wl, zf) + mercX(e, zf)) / 2, cy = (mercY(s, zf) + mercY(n, zf)) / 2;
-  const x0 = cx - w / 2, y0 = cy - h / 2;   // top-left, in pixels at zf
-  ctx.fillStyle = "#f2f0ec"; ctx.fillRect(0, 0, w, h);
+  const x0 = cx - w / 2, y0 = cy - h / 2, W = 256 * 2 ** zf;
+  const lon = x => x / W * 360 - 180, lat = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / W))) * 180 / Math.PI;
+  return {w, h, zf, x0, y0, extent: [[lat(y0 + h), lon(x0)], [lat(y0), lon(x0 + w)]]};
+}
+// A map panel on Esri's aerial imagery, drawn at 2x; draw(ctx, project, mPerPx)
+// adds the overlays.
+async function mapPanel(v, draw) {
+  const {w, h, zf, x0, y0} = v, S = 2, cv = document.createElement("canvas"); cv.width = w * S; cv.height = h * S;
+  const ctx = cv.getContext("2d"); ctx.scale(S, S);
+  // Imagery tiles are 256 px; one zoom level up keeps them sharp at 2x
+  const zi = Math.max(0, Math.min(18, Math.round(zf) + 1)), k = 2 ** (zf - zi);
+  ctx.fillStyle = "#3a3f3a"; ctx.fillRect(0, 0, w, h);
   const ts = 256 * k, jobs = [], max = 2 ** zi;
   for (let tx = Math.floor(x0 / ts); tx <= Math.floor((x0 + w) / ts); tx++)
     for (let ty = Math.max(0, Math.floor(y0 / ts)); ty <= Math.min(max - 1, Math.floor((y0 + h) / ts)); ty++) {
       const wx = ((tx % max) + max) % max;
-      jobs.push(loadTile(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/${zi}/${ty}/${wx}`)
+      jobs.push(loadTile(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zi}/${ty}/${wx}`)
         .then(im => im && ctx.drawImage(im, tx * ts - x0, ty * ts - y0, ts + 0.5, ts + 0.5)));
     }
   await Promise.all(jobs);
   const project = (lon, lat) => [mercX(lon, zf) - x0, mercY(lat, zf) - y0];
-  const mPerPx = 40075016.7 * Math.cos((s + n) / 2 * Math.PI / 180) / (256 * 2 ** zf);
+  const mPerPx = 40075016.7 * Math.cos((v.extent[0][0] + v.extent[1][0]) / 2 * Math.PI / 180) / (256 * 2 ** zf);
   draw(ctx, project, mPerPx);
   ctx.font = "8px Arial"; ctx.textAlign = "right"; ctx.fillStyle = "rgba(255,255,255,.8)";
-  const att = "Basemap: Esri, HERE, Garmin, © OpenStreetMap contributors", tw = ctx.measureText(att).width;
-  ctx.fillRect(w - tw - 6, h - 12, tw + 6, 12); ctx.fillStyle = "#555"; ctx.fillText(att, w - 3, h - 3);
+  const att = "Imagery: Esri, Maxar, Earthstar Geographics", tw = ctx.measureText(att).width;
+  ctx.fillRect(w - tw - 6, h - 12, tw + 6, 12); ctx.fillStyle = "#333"; ctx.fillText(att, w - 3, h - 3);
   ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
-  const blob = await new Promise(r => cv.toBlob(r, "image/png"));
+  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));   // photos: JPEG is a tenth the size of PNG
   return new Uint8Array(await blob.arrayBuffer());
+}
+// A line that shows on photos: dark halo under a light or coloured line
+function haloStroke(ctx, colour, width, dash) {
+  ctx.setLineDash(dash || []); ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.lineWidth = width + 2.5; ctx.stroke();
+  ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.stroke(); ctx.setLineDash([]);
+}
+function extentBox(ctx, pr, [[s, w], [n, e]]) {
+  const [x1, y1] = pr(w, n), [x2, y2] = pr(e, s);
+  ctx.beginPath(); ctx.rect(x1, y1, Math.max(x2 - x1, 4), Math.max(y2 - y1, 4)); haloStroke(ctx, AREA_COLOUR, 2);
 }
 function pathGeo(ctx, project, gj) {
   const ring = r => r.forEach(([x, y], i) => { const [px, py] = project(x, y); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
@@ -754,27 +770,35 @@ function scaleBar(ctx, mPerPx, h) {
   ctx.fillStyle = "#222"; ctx.font = "9px Arial"; ctx.textAlign = "left";
   ctx.fillText(m >= 1000 ? m / 1000 + " km" : m + " m", 16, h - 19);
 }
+// Region, then the surroundings, then the site: each map has a box for the
+// next one's extent. The surroundings sit halfway (in scale) between the two.
 async function reportMaps(j, region) {
   const units = j.units_geojson, multi = j.units.length > 1;
   const sb = geoBounds(units), mid = [(sb[0][1] + sb[1][1]) / 2, (sb[0][0] + sb[1][0]) / 2];
-  const rgj = region && region.geojson;
-  const nz = mapPanel(330, 330, NZ_BOUNDS, (ctx, pr) => {
-    if (rgj) { pathGeo(ctx, pr, rgj); ctx.fillStyle = "rgba(47,79,79,.25)"; ctx.fill("evenodd"); ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1; ctx.stroke(); }
-    siteMarker(ctx, pr(...mid), 5);
-  }, 0.04);
-  const reg = mapPanel(330, 330, rgj ? geoBounds(rgj) : sb, (ctx, pr) => {
-    if (rgj) { pathGeo(ctx, pr, rgj); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#2f4f4f"; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
-    pathGeo(ctx, pr, units); ctx.fillStyle = AREA_COLOUR; ctx.fill("evenodd");
-    siteMarker(ctx, pr(...mid), 5);
-  }, 0.06);
-  const site = mapPanel(680, 440, sb, (ctx, pr, mPerPx) => {
+  const rgj = region && region.geojson, rb = rgj ? geoBounds(rgj) : NZ_BOUNDS;
+  const km = ([[s, w], [n, e]]) => Math.max((n - s) * 111.2, (e - w) * 111.2 * Math.cos((s + n) / 2 * Math.PI / 180));
+  const siteKm = Math.max(km(sb), 0.3), aroundKm = Math.max(Math.sqrt(km(rb) * siteKm), 4 * siteKm);
+  const dLat = aroundKm / 2 / 111.2, dLon = dLat / Math.cos(mid[1] * Math.PI / 180);
+  const v3 = fitView(680, 440, sb, 0.08);
+  const v2 = fitView(330, 330, [[mid[1] - dLat, mid[0] - dLon], [mid[1] + dLat, mid[0] + dLon]], 0);
+  const v1 = fitView(330, 330, rb, 0.04);
+  const m1 = mapPanel(v1, (ctx, pr) => {
+    if (rgj) { pathGeo(ctx, pr, rgj); haloStroke(ctx, "#fff", 1.5, [5, 4]); }
+    extentBox(ctx, pr, v2.extent);
+  });
+  const m2 = mapPanel(v2, (ctx, pr, mPerPx) => {
+    if (rgj) { pathGeo(ctx, pr, rgj); haloStroke(ctx, "#fff", 1.5, [5, 4]); }
+    pathGeo(ctx, pr, units); ctx.globalAlpha = .35; ctx.fillStyle = AREA_COLOUR; ctx.fill("evenodd"); ctx.globalAlpha = 1;
+    extentBox(ctx, pr, v3.extent);
+    scaleBar(ctx, mPerPx, 330);
+  });
+  const m3 = mapPanel(v3, (ctx, pr, mPerPx) => {
     for (const f of units.features) {
       const c = multi ? UNIT_COLOURS[(f.properties.unit - 1) % 4] : AREA_COLOUR;
-      pathGeo(ctx, pr, f); ctx.globalAlpha = .45; ctx.fillStyle = c; ctx.fill("evenodd");
-      ctx.globalAlpha = 1; ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
+      pathGeo(ctx, pr, f); ctx.globalAlpha = .4; ctx.fillStyle = c; ctx.fill("evenodd");
+      ctx.globalAlpha = 1; ctx.strokeStyle = c; ctx.lineWidth = 1.5; ctx.stroke();
     }
-    pathGeo(ctx, pr, units); ctx.strokeStyle = AREA_COLOUR; ctx.lineWidth = 2.5;   // outer edge of the site
-    if (!multi) ctx.stroke();
+    pathGeo(ctx, pr, units); haloStroke(ctx, multi ? "#fff" : AREA_COLOUR, multi ? 1 : 2.5);   // edges of units and site
     if (multi) {   // one label per unit, inside its largest patch
       const done = new Set();
       ctx.font = "bold 12px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -790,11 +814,13 @@ async function reportMaps(j, region) {
       ctx.textBaseline = "alphabetic";
     }
     scaleBar(ctx, mPerPx, 440);
-    ctx.fillStyle = "#222"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center";   // north arrow
+    ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.fillRect(648, 8, 24, 42);   // north arrow
+    ctx.fillStyle = "#222"; ctx.font = "bold 13px Arial"; ctx.textAlign = "center";
     ctx.beginPath(); ctx.moveTo(660, 14); ctx.lineTo(654, 30); ctx.lineTo(666, 30); ctx.closePath(); ctx.fill();
-    ctx.fillText("N", 660, 44);
-  }, 0.08);
-  return Promise.all([nz, reg, site]);
+    ctx.fillText("N", 660, 45);
+  });
+  const [a, b, c] = await Promise.all([m1, m2, m3]);
+  return {maps: [a, b, c], aroundKm: km(v2.extent)};
 }
 
 async function reportDocx(j) {
@@ -803,7 +829,7 @@ async function reportDocx(j) {
          AlignmentType, PageNumber, Header, Footer, TabStopType, HeadingLevel} = D;
   const region = REGIONS[currentRegion] || null;
   setStatus("Drawing the maps for the report…");
-  const [nzPng, regPng, sitePng] = await reportMaps(j, region);
+  const {maps: [nzPng, regPng, sitePng], aroundKm} = await reportMaps(j, region);
   setStatus("Writing the report…");
   const multi = j.units.length > 1;
   const site = document.querySelector("#name").value.trim() || j.site || "Site";
@@ -825,7 +851,7 @@ async function reportDocx(j) {
   const cell = (children, w, o = {}) => new TableCell({children: Array.isArray(children) ? children : [children],
     width: {size: w, type: WidthType.DXA}, margins, borders: o.borders || {top: none, left: none, right: none, bottom: thin},
     shading: o.fill ? {type: ShadingType.CLEAR, color: "auto", fill: o.fill} : undefined, columnSpan: o.span, verticalAlign: o.valign});
-  const img = (data, w, h) => new ImageRun({type: "png", data, transformation: {width: w, height: h}});
+  const img = (data, w, h, type = "jpg") => new ImageRun({type, data, transformation: {width: w, height: h}});
   const cap = t => para(run(t, {size: 15, color: GREY}), {after: 0, align: AlignmentType.CENTER});
 
   // ── Header and footer: Rutherford Ecology on every page
@@ -837,7 +863,7 @@ async function reportDocx(j) {
         children: [para(run(BRAND.url, {size: 16, color: "FFFFFF"}), {after: 0})]}),
       new TableCell({width: {size: W - Math.floor(W / 2), type: WidthType.DXA}, borders: band, verticalAlign: "center",
         shading: {type: ShadingType.CLEAR, color: "auto", fill: GREEN}, margins: {top: 120, bottom: 120, left: 0, right: 200},
-        children: [para(img(logo, Math.round(LH * BRAND.logoW / BRAND.logoH), LH), {after: 0, align: AlignmentType.RIGHT})]})]})]})]});
+        children: [para(img(logo, Math.round(LH * BRAND.logoW / BRAND.logoH), LH, "png"), {after: 0, align: AlignmentType.RIGHT})]})]})]})]});
   const footer = new Footer({children: [para([run("Rightree native plant report: " + site + "\t", {size: 15, color: GREY}),
     new TextRun({children: [PageNumber.CURRENT], font: FONT, size: 15, color: GREY})], {after: 0, tabs: [{type: TabStopType.RIGHT, position: W}],
     border: {top: {style: BorderStyle.SINGLE, size: 6, color: SLATE, space: 4}}})]});
@@ -858,8 +884,8 @@ async function reportDocx(j) {
   const noB = {top: none, left: none, right: none, bottom: none};
   body.push(new Table({width: {size: half * 2, type: WidthType.DXA}, columnWidths: [half, half], rows: [
     new TableRow({cantSplit: true, children: [
-      cell([para(img(nzPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap("New Zealand")], half, {borders: noB}),
-      cell([para(img(regPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap(region ? region.label : "Region")], half, {borders: noB})]})]}),
+      cell([para(img(nzPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap(region ? region.label : "Region")], half, {borders: noB}),
+      cell([para(img(regPng, 330, 330), {after: 20, align: AlignmentType.CENTER}), cap("Surroundings, about " + (aroundKm >= 10 ? Math.round(aroundKm) : aroundKm.toFixed(1)) + " km across")], half, {borders: noB})]})]}),
     para(img(sitePng, 680, 440), {before: 120, after: 20, align: AlignmentType.CENTER}),
     cap(multi ? "The site and its units" : "The site (one unit)"));
   if (multi) body.push(para(j.units.flatMap(u => [run("■ ", {color: hex(u.unit), size: 22}),
@@ -963,7 +989,7 @@ async function reportDocx(j) {
       "feed the list. Many NVS plots are decades old. Natives only. Check the lists on the ground before planting or reporting.", {size: 16}), {after: 80}),
     para(run("Sources: GBIF.org occurrence download" + (region && region.doi ? " doi:" + region.doi : "") + " (NVS, iNaturalist NZ, NZ herbaria); " +
       "environment: NZEnvDS v1.1; land cover: LCDB v6; wetlands: " + (region && region.wetlands || "FENZ") + "; potential ecosystems: Eco-index Ecosystem " +
-      "Projector (CC BY 4.0); names and threat status: NZTCS; basemap Esri, HERE, Garmin, © OpenStreetMap contributors. Made with Rightree " + ver +
+      "Projector (CC BY 4.0); names and threat status: NZTCS; aerial imagery Esri, Maxar, Earthstar Geographics. Made with Rightree " + ver +
       " by Rutherford Ecology, " + BRAND.url + ".", {size: 14, color: GREY}), {after: 0}));
 
   const doc = new Document({

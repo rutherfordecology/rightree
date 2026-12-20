@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.26.0 (December 2026)
+
+- **Report maps on aerial photos, in even steps.** The three maps are now the
+  region, the surroundings and the site, on Esri imagery. Each has an orange
+  box for the next map's extent. The surroundings sit halfway in scale
+  between region and site (about 33 km across for a 3 km site in Otago), so
+  there is no longer a big jump from region to site. The New Zealand map is
+  gone. Maps are saved as JPEG, so a report is under 1 MB instead of 5.
+
 ## v0.25.0 (December 2026)
 
 - **Site report (Word).** A new download with the Rutherford Ecology logo
