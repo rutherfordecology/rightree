@@ -189,6 +189,14 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 #drawActionBar #cancelDrawBtn { background: #fff; color: #263b27; border: 1.5px solid #263b27; }
 #drawActionBar button:disabled { opacity: .35; pointer-events: none; }
 .unit-label { background: #fff; border: 1px solid #263b27; border-radius: 0; box-shadow: none; font-weight: 600; font-size: 12px; padding: 1px 6px; color: #000; }
+/* Other regions on the map: a label you click to switch to that region */
+.region-switch-label { background: #fff; border: 1px solid #263b27; border-radius: 0; box-shadow: none; font-weight: 600;
+  font-size: 12px; padding: 2px 8px; color: #263b27; cursor: pointer; white-space: nowrap; }
+.region-switch-label:before { display: none; }
+.leaflet-pane .region-dim { cursor: pointer; }
+.regions-btn { background: #fff; width: auto !important; height: auto !important; line-height: 1.2; padding: 5px 9px !important;
+  font-size: 12px; font-weight: 600; color: #263b27; cursor: pointer; }
+.regions-btn:hover { background: #eef0ef; }
 .unit-label:before { display: none; }
 
 @media (max-width: 800px) {
@@ -326,7 +334,7 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.draw/1.0.4/leaflet.draw.js"></script>
 <script>
 const LOOKLIKE = "https://occurd.rutherfordecology.co.nz/looklike/";
-const AREA_COLOUR = "#C8611A";            // drawn-area colour
+const AREA_COLOUR = "#FF7A00";            // drawn-area colour
 const DRAW_STYLE = {color: "#FF8C00", fillColor: "#FF8C00", fillOpacity: 0.1, weight: 3};
 const UNIT_COLOURS = ["#2c5f8a", "#8a2c2c", "#5a2a7a", "#1a5a6a"];   // unit palette
 const STAGE_SHORT = {"Mature forest": "Mature forest", "Regenerating (hardwoods, mānuka/kānuka, scrub)": "Regenerating",
@@ -400,6 +408,44 @@ L.control.layers({"Map": osm, "Satellite": sat, "Greyscale": grey, "Topo": topo}
 const drawn = L.featureGroup().addTo(map);
 const resultLayer = L.layerGroup().addTo(map);
 const plotLayer = L.layerGroup().addTo(map);
+// Everything outside the region you are working in is greyed out, and the
+// other regions show as shapes you can click to switch. The mask sits in its
+// own pane just above the basemap so it never blocks drawing.
+map.createPane("maskPane"); map.getPane("maskPane").style.zIndex = 350;
+map.getPane("maskPane").style.pointerEvents = "none";
+const regionsLayer = L.layerGroup().addTo(map);
+const WORLD_RING = [[-85, -180], [-85, 180], [85, 180], [85, -180]];
+function geoRings(gj) {   // outer rings of a (Multi)Polygon, as [[lat, lng], …]
+  const out = [], polys = gj.type === "FeatureCollection" ? gj.features.map(f => f.geometry) : [gj.type === "Feature" ? gj.geometry : gj];
+  for (const g of polys) {
+    if (!g) continue;
+    if (g.type === "Polygon") out.push(g.coordinates[0].map(([x, y]) => [y, x]));
+    else if (g.type === "MultiPolygon") g.coordinates.forEach(c => out.push(c[0].map(([x, y]) => [y, x])));
+  }
+  return out;
+}
+let allRegionsBounds = null;
+function drawRegions(activeKey, setRegion) {
+  regionsLayer.clearLayers();
+  const active = REGIONS[activeKey];
+  if (!active) return;
+  // Grey mask: world with the active region cut out as holes
+  L.polygon([WORLD_RING, ...geoRings(active.geojson)], {pane: "maskPane", stroke: false,
+    fillColor: "#12160f", fillOpacity: 0.55, fillRule: "evenodd", interactive: false}).addTo(regionsLayer);
+  // Active region boundary
+  L.geoJSON(active.geojson, {interactive: false, style: {color: "#263b27", weight: 2, fill: false}}).addTo(regionsLayer);
+  // Other regions: clickable, labelled, "click to switch"
+  for (const [k, r] of Object.entries(REGIONS)) {
+    if (k === activeKey) continue;
+    const g = L.geoJSON(r.geojson, {className: "region-dim",
+      style: {color: "#fff", weight: 1, dashArray: "4 4", fillColor: "#263b27", fillOpacity: 0.001}}).addTo(regionsLayer);
+    g.on("click", () => setRegion(k, true));
+    g.bindTooltip("▸ " + (r.label || k), {permanent: true, direction: "center", className: "region-switch-label", interactive: true});
+    g.on("tooltipopen", e => e.tooltip.getElement().onclick = () => setRegion(k, true));
+    g.on("mouseover", () => g.setStyle({fillOpacity: 0.15}));
+    g.on("mouseout", () => g.setStyle({fillOpacity: 0.001}));
+  }
+}
 let pendingFile = null, current = null, editing = null;
 let REGIONS = {}, currentRegion = null;   // set when the site loads and at each Predict
 
@@ -454,7 +500,7 @@ for (const [id, fn] of [["finishDrawBtn", onFinish], ["undoPointBtn", onUndo], [
 map.on(L.Draw.Event.CREATED, e => {
   drawn.clearLayers(); resultLayer.clearLayers(); drawPlots(null); pendingFile = null;
   editing = e.layer;
-  editing.setStyle({color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.08, weight: 2, dashArray: "7,5"});
+  editing.setStyle({color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.08, weight: 3.5, dashArray: "8,5"});
   drawn.addLayer(editing);
   if (editing.editing) editing.editing.enable();
   map.fitBounds(drawn.getBounds(), {padding: [50, 50]});
@@ -464,7 +510,7 @@ map.on(L.Draw.Event.CREATED, e => {
 function finishEdit() {
   if (!editing) return;
   if (editing.editing) editing.editing.disable();
-  editing.setStyle({color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.1, weight: 2, dashArray: null});
+  editing.setStyle({color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.1, weight: 3.5, dashArray: null});
   editing = null;
 }
 const EMPTY_RESULTS = document.querySelector("#results").innerHTML;
@@ -521,7 +567,7 @@ async function loadFile(f) {
   let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
   pendingFile = {name: f.name, b64: btoa(bin)}; editing = null;
   drawn.clearLayers(); resultLayer.clearLayers(); drawPlots(null);
-  const style = {color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.1, weight: 2};
+  const style = {color: AREA_COLOUR, fillColor: AREA_COLOUR, fillOpacity: 0.1, weight: 3.5};
   try {
     let gj = null;
     if (/\.(geo)?json$/i.test(f.name)) gj = JSON.parse(new TextDecoder().decode(buf));
@@ -1209,7 +1255,7 @@ function show(j) {
       seen.add(u); L.tooltip({permanent: true, direction: "center", className: "unit-label"})
         .setLatLng(lp ? [lp[1], lp[0]] : big.getBounds().getCenter()).setContent("Unit " + u).addTo(resultLayer); });
   }
-  if (!drawn.getLayers().length && ug.getLayers().length) L.geoJSON(j.units_geojson, {style: {color: AREA_COLOUR, weight: 2, fillOpacity: .1, fillColor: AREA_COLOUR}}).eachLayer(l => drawn.addLayer(l));
+  if (!drawn.getLayers().length && ug.getLayers().length) L.geoJSON(j.units_geojson, {style: {color: AREA_COLOUR, weight: 3.5, fillOpacity: .1, fillColor: AREA_COLOUR}}).eachLayer(l => drawn.addLayer(l));
   drawn.bringToFront();
   renderPolyList();
   if (ug.getLayers().length) map.fitBounds(ug.getBounds(), {padding: [40, 40], maxZoom: 16});
@@ -1368,21 +1414,41 @@ function drawPlots(s) {
   // browser. Switching shows its boundary and its data credits.
   const opts = Object.entries(regions).map(([k, r]) => `<option value="${k}">${esc(r.label || k)}</option>`).join("");
   $("#region").innerHTML = opts; $("#welcomeRegion").innerHTML = opts;
-  let regionLayer = null;
+  // Bounds covering every region, for the "Regions" overview button
+  allRegionsBounds = L.latLngBounds([]);
+  for (const r of Object.values(regions)) geoRings(r.geojson).forEach(ring => ring.forEach(ll => allRegionsBounds.extend(ll)));
+  let activeKey = null;
   function setRegion(k, fit) {
     if (!regions[k]) k = Object.keys(regions)[0];
     if (!k) return;
+    const changed = activeKey && k !== activeKey;
+    activeKey = k;
     const r = regions[k];
     $("#region").value = k; $("#welcomeRegion").value = k;
     try { localStorage.setItem("rightree-region", k); } catch (e) {}
-    if (regionLayer) map.removeLayer(regionLayer);
-    regionLayer = L.geoJSON(r.geojson, {style: {color: "#263b27", weight: 1.5, dashArray: "4 4", fill: false}, interactive: false}).addTo(map);
-    if (fit) map.fitBounds(regionLayer.getBounds());
+    drawRegions(k, setRegion);
+    if (fit) map.fitBounds(L.geoJSON(r.geojson).getBounds());
     document.querySelector("#gbifCite").innerHTML = esc(r.citation || "GBIF.org occurrence download").replace(
       /https:\/\/doi\.org\/\S+/, m => `<a href="${m}" target="_blank" rel="noopener">${m}</a>`);
     if (r.wetlands) document.querySelector("#wetCite").textContent = r.wetlands;
+    // A site drawn in the old region no longer belongs here: clear it
+    if (changed && (drawn.getLayers().length || current)) {
+      drawn.clearLayers(); resultLayer.clearLayers(); drawPlots(null); current = null; pendingFile = null;
+      $("#results").innerHTML = EMPTY_RESULTS;
+      $("#downloads").classList.add("off");
+      ["#dlCsv", "#dlGeo", "#dlCheck", "#dlReport"].forEach(id => { $(id).disabled = true; });
+      renderPolyList(); ready();
+      setStatus("Switched to " + (r.label || k) + ". Draw a site inside it.");
+    }
     prepareRegion();
   }
+  // Zoom out to all regions so you can click the one you want
+  const RegionsCtl = L.Control.extend({options: {position: "topleft"},
+    onAdd: () => { const a = L.DomUtil.create("a", "regions-btn"); a.href = "#"; a.title = "Show all regions to switch";
+      a.textContent = "◉ Regions";
+      L.DomEvent.on(a, "click", e => { L.DomEvent.stop(e); if (allRegionsBounds.isValid()) map.fitBounds(allRegionsBounds.pad(0.1)); });
+      return a; }});
+  map.addControl(new RegionsCtl());
   let saved = null;
   try { saved = localStorage.getItem("rightree-region"); } catch (e) {}
   setRegion(saved, true);

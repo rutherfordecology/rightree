@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.32.0 (December 2026)
+
+- **The region you're working in is clear on the map.** Everything outside it
+  is greyed out, so it's obvious where a site can go. The other regions show
+  as labelled shapes you can click to switch to them, and a "Regions" button
+  zooms out to show them all. Switching region clears a site drawn in the old
+  one, which used to lead to "the area is outside the region" on Predict.
+
 ## v0.31.0 (December 2026)
 
 - **About, and Buy me a coffee.** The header has "About and data sources"
