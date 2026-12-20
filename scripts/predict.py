@@ -266,23 +266,57 @@ def restage_plots(stage, visit_species, gf):
     return out, n
 
 
+def cells_of(grid, poly):
+    """The grid cells a polygon covers; the cell under its centre for a tiny one."""
+    rows, cols = grid.cells_in(poly)
+    if len(rows) == 0:
+        c = poly.centroid
+        rr, cc = grid.rowcol(c.x, c.y)
+        if 0 <= rr < grid.shape[0] and 0 <= cc < grid.shape[1]:
+            rows, cols = np.array([rr]), np.array([cc])
+    return rows, cols
+
+
+def pick_home(poly, candidates):
+    """The region whose grid holds most of the polygon's land cells. This is the
+    'home' region: it supplies the cells and the environmental scaling. Records
+    from the other loaded regions are pooled in as extra analogues."""
+    best = None
+    best_n = 0
+    for r in candidates:
+        try:
+            grid = gridio.Grid(ROOT / "data" / "env" / r)
+        except Exception:
+            continue
+        rows, cols = cells_of(grid, poly)
+        if len(rows) == 0:
+            continue
+        land = env_stack(grid, rows, cols)[KEY_VARS].notna().all(axis=1).to_numpy()
+        if int(land.sum()) >= best_n:
+            best, best_n = (r, grid, rows, cols), int(land.sum())
+    return best
+
+
 def main():
-    region, site, poly_arg = sys.argv[1], sys.argv[2], sys.argv[3]
-    env_dir = ROOT / "data" / "env" / region
+    home, site, poly_arg = sys.argv[1], sys.argv[2], sys.argv[3]
+    pool = [r for r in (sys.argv[4].split(",") if len(sys.argv) > 4 and sys.argv[4] else [home]) if r]
+    if home and home not in pool:
+        pool = [home] + pool
     out_dir = ROOT / "data" / "predictions" / site
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # ── cells of the polygon ──────────────────────────────────────────────
     poly_ll = read_polygon(poly_arg)
-    grid = gridio.Grid(env_dir)
     poly = nztm.geom_to_nztm(poly_ll)          # the grids are NZTM (EPSG:2193)
-    rows, cols = grid.cells_in(poly)
-    if len(rows) == 0:  # tiny polygon: take the cell under its centre
-        c = poly.centroid
-        rr, cc = grid.rowcol(c.x, c.y)
-        if not (0 <= rr < grid.shape[0] and 0 <= cc < grid.shape[1]):
-            sys.exit("The area is outside the region.")
-        rows, cols = np.array([rr]), np.array([cc])
+    # Home region: where the site sits. Trust the page's hint if it holds the
+    # site, otherwise try each loaded region.
+    picked = pick_home(poly, [home] if home and home in pool else pool)
+    if picked is None and home:
+        picked = pick_home(poly, pool)
+    if picked is None:
+        sys.exit("The area is outside the loaded regions. Load the region it sits in and try again.")
+    region, grid, rows, cols = picked
+    env_dir = ROOT / "data" / "env" / region
     if len(rows) > MAX_CELLS:
         sys.exit(f"The area is too large: {len(rows):,} ha. The limit is {MAX_CELLS:,} ha; "
                  "split it into smaller areas.")
@@ -352,8 +386,22 @@ def main():
     # ── reference records ─────────────────────────────────────────────────
     # Read the bytes and check for gzip, since a web host may already have
     # unzipped the file in transit.
-    raw = gridio.read_bytes(ROOT / "data" / f"records_{region}_tagged.csv.gz")
-    rec = pd.read_csv(io.BytesIO(raw), compression="gzip" if raw[:2] == GZIP else None, low_memory=False)
+    # Records from every loaded region are pooled as analogues (e.g. Hawke's Bay
+    # plots can inform a Tairāwhiti site), then scaled by the HOME region's range
+    # above. Records in a different climate are dropped by the distance veto, so
+    # pooling a far region does no harm. Visit ids are unique only within a
+    # region, so they are prefixed to keep plots from merging across regions.
+    recs = []
+    for r in pool:
+        raw = gridio.read_bytes(ROOT / "data" / f"records_{r}_tagged.csv.gz")
+        rr = pd.read_csv(io.BytesIO(raw), compression="gzip" if raw[:2] == GZIP else None, low_memory=False)
+        rr["src_region"] = r
+        if "visit" in rr.columns:
+            rr["visit"] = r + ":" + rr["visit"].astype(str)
+        recs.append(rr)
+    rec = pd.concat(recs, ignore_index=True) if len(recs) > 1 else recs[0]
+    if len(pool) > 1:
+        print(f"Pooled records from {len(pool)} regions ({', '.join(pool)}); scaled to {region}")
     # Records inside the site itself are left out: they are often plantings,
     # and they would let the prediction just repeat what is already there.
     # 100 m buffer (one grid cell) catches on-site records with GPS scatter.
@@ -443,8 +491,9 @@ def main():
     nat_wl = rec["gdc_wl_status"].isin(NATURAL_WETLAND)
 
     units_meta, stages_meta = [], []
+    region_data = region if len(pool) == 1 else f"{', '.join(pool)} (pooled, scaled to {region})"
     rows_out, report = [], [f"# Rightree prediction: {site}", "",
-                            f"Region data: {region}. Natives only. Plots: NVS via GBIF; "
+                            f"Region data: {region_data}. Natives only. Plots: NVS via GBIF; "
                             f"observations: iNaturalist and herbaria. {n_on_site} records in or within "
                             f"{ON_SITE_BUFFER_M} m of the site were left out, so existing plantings don't drive the list.", ""]
     for u in units:
@@ -596,7 +645,7 @@ def main():
     (out_dir / "report.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     sp_json = json.loads(sp.to_json(orient="records")) if len(sp) else []
     (out_dir / "report.json").write_text(json.dumps({
-        "site": site, "region": region, "n_on_site": n_on_site, "on_site_buffer_m": ON_SITE_BUFFER_M,
+        "site": site, "region": region, "regions": pool, "n_on_site": n_on_site, "on_site_buffer_m": ON_SITE_BUFFER_M,
         "max_d": MAX_D, "fallback_d": FALLBACK_D, "groups": GROUPS, "wetland_var": WATER, "units": units_meta, "stages": stages_meta,
         "species": sp_json}, ensure_ascii=False, default=lambda o: o.item() if hasattr(o, "item") else str(o)),
         encoding="utf-8")

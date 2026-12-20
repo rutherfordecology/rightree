@@ -189,11 +189,19 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
 #drawActionBar #cancelDrawBtn { background: #fff; color: #263b27; border: 1.5px solid #263b27; }
 #drawActionBar button:disabled { opacity: .35; pointer-events: none; }
 .unit-label { background: #fff; border: 1px solid #263b27; border-radius: 0; box-shadow: none; font-weight: 600; font-size: 12px; padding: 1px 6px; color: #000; }
-/* Other regions on the map: a label you click to switch to that region */
+/* Regions on the map: loaded ones carry a tick; others a "load" prompt you click */
 .region-switch-label { background: #fff; border: 1px solid #263b27; border-radius: 0; box-shadow: none; font-weight: 600;
   font-size: 12px; padding: 2px 8px; color: #263b27; cursor: pointer; white-space: nowrap; }
 .region-switch-label:before { display: none; }
+.region-loaded-label { background: rgba(38,59,39,.9); border: 0; border-radius: 0; box-shadow: none; font-weight: 600;
+  font-size: 11.5px; padding: 1px 7px; color: #fff; white-space: nowrap; }
+.region-loaded-label:before { display: none; }
 .leaflet-pane .region-dim { cursor: pointer; }
+/* Sidebar: tick the regions whose data to load and pool */
+.regload { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 2px 0 2px; }
+.regload .rl { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.regload .rl input { margin: 0; }
+.regload-hint { color: var(--grey); font-size: 11.5px; margin: 0 0 2px; }
 .regions-btn { background: #fff; width: auto !important; height: auto !important; line-height: 1.2; padding: 5px 9px !important;
   font-size: 12px; font-weight: 600; color: #263b27; cursor: pointer; }
 .regions-btn:hover { background: #eef0ef; }
@@ -218,8 +226,9 @@ td.lay i { display: inline-block; width: 9px; height: 9px; background: var(--sla
     <div class="sec-body">
     <div class="row">
       <input id="name" type="text" placeholder="Site name (optional)">
-      <select id="region" title="Region data"></select>
     </div>
+    <p class="regload-hint">Region data loaded (tick to load and pool; neighbouring regions can inform each other):</p>
+    <div id="regionLoad" class="regload"></div>
     <button id="load" class="dropzone" title="Load a KML, KMZ or GeoJSON">
       <span class="dz-icon" aria-hidden="true">⇪</span>
       <span><b>Upload a site boundary</b><br><span class="hint">Drop a KML, KMZ or GeoJSON here, or click to choose. Or draw on the map.</span></span>
@@ -425,25 +434,48 @@ function geoRings(gj) {   // outer rings of a (Multi)Polygon, as [[lat, lng], �
   return out;
 }
 let allRegionsBounds = null;
-function drawRegions(activeKey, setRegion) {
+// Loaded regions: the ones whose records are pooled and whose land is not greyed.
+let loaded = new Set();
+function persistLoaded() { try { localStorage.setItem("rightree-loaded", JSON.stringify([...loaded])); } catch (e) {} }
+// Point-in-polygon (ray casting) against a region's outer rings, to tell which
+// region a drawn site sits in.
+function pointInRing(lat, lng, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const yi = ring[i][0], xi = ring[i][1], yj = ring[j][0], xj = ring[j][1];
+    if (((yi > lat) !== (yj > lat)) && (lng < (xj - xi) * (lat - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+function regionAt(latlng) {
+  for (const [k, r] of Object.entries(REGIONS))
+    if (geoRings(r.geojson).some(ring => pointInRing(latlng.lat, latlng.lng, ring))) return k;
+  return null;
+}
+function drawRegions() {
   regionsLayer.clearLayers();
-  const active = REGIONS[activeKey];
-  if (!active) return;
-  // Grey mask: world with the active region cut out as holes
-  L.polygon([WORLD_RING, ...geoRings(active.geojson)], {pane: "maskPane", stroke: false,
+  const keys = [...loaded].filter(k => REGIONS[k]);
+  // Grey mask: the world with every loaded region cut out as a hole
+  const holes = keys.flatMap(k => geoRings(REGIONS[k].geojson));
+  L.polygon(holes.length ? [WORLD_RING, ...holes] : [WORLD_RING], {pane: "maskPane", stroke: false,
     fillColor: "#12160f", fillOpacity: 0.55, fillRule: "evenodd", interactive: false}).addTo(regionsLayer);
-  // Active region boundary
-  L.geoJSON(active.geojson, {interactive: false, style: {color: "#263b27", weight: 2, fill: false}}).addTo(regionsLayer);
-  // Other regions: clickable, labelled, "click to switch"
   for (const [k, r] of Object.entries(REGIONS)) {
-    if (k === activeKey) continue;
-    const g = L.geoJSON(r.geojson, {className: "region-dim",
-      style: {color: "#fff", weight: 1, dashArray: "4 4", fillColor: "#263b27", fillOpacity: 0.001}}).addTo(regionsLayer);
-    g.on("click", () => setRegion(k, true));
-    g.bindTooltip("▸ " + (r.label || k), {permanent: true, direction: "center", className: "region-switch-label", interactive: true});
-    g.on("tooltipopen", e => e.tooltip.getElement().onclick = () => setRegion(k, true));
-    g.on("mouseover", () => g.setStyle({fillOpacity: 0.15}));
-    g.on("mouseout", () => g.setStyle({fillOpacity: 0.001}));
+    if (loaded.has(k)) {
+      // Loaded: solid boundary and a "✓ … loaded" tag so you can see its data is in
+      L.geoJSON(r.geojson, {interactive: false, style: {color: "#263b27", weight: 2, fill: false}}).addTo(regionsLayer);
+      const g = L.geoJSON(r.geojson, {interactive: false, style: {weight: 0, fillOpacity: 0}}).addTo(regionsLayer);
+      g.bindTooltip("✓ " + (r.label || k) + " loaded", {permanent: true, direction: "center", className: "region-loaded-label"});
+    } else {
+      // Not loaded: greyed, click it (or its label) to download and load its data
+      const g = L.geoJSON(r.geojson, {className: "region-dim",
+        style: {color: "#fff", weight: 1, dashArray: "4 4", fillColor: "#263b27", fillOpacity: 0.001}}).addTo(regionsLayer);
+      const load = () => wantRegion(k, true);
+      g.on("click", load);
+      g.bindTooltip("＋ Load " + (r.label || k), {permanent: true, direction: "center", className: "region-switch-label", interactive: true});
+      g.on("tooltipopen", e => e.tooltip.getElement().onclick = load);
+      g.on("mouseover", () => g.setStyle({fillOpacity: 0.15}));
+      g.on("mouseout", () => g.setStyle({fillOpacity: 0.001}));
+    }
   }
 }
 let pendingFile = null, current = null, editing = null;
@@ -607,16 +639,54 @@ function startWorker() {
   worker.onerror = e => { if (pending) { pending.reject(new Error(e.message || "The model failed to load.")); pending = null; } };
 }
 const predict = body => new Promise((resolve, reject) => { startWorker(); pending = {resolve, reject}; worker.postMessage({type: "predict", body}); });
-// Start loading the chosen region's records once the visitor has accepted.
-const prepareRegion = () => { if (worker && $("#region").value) worker.postMessage({type: "prepare", region: $("#region").value}); };
+// Begin downloading a loaded region's records (once the visitor has accepted).
+const prepareLoaded = () => { if (worker) [...loaded].forEach(k => worker.postMessage({type: "prepare", region: k})); };
 let accepted = false;
 try { accepted = localStorage.getItem(ACCEPT_KEY) === "1"; } catch (e) {}
 let afterAccept = null;
 function askToLoad(then) { afterAccept = then || null; $("#welcome").style.display = "flex"; $("#welcomeOk").focus(); }
+// Mark a region as loaded (pooled) and start its download; show it on the map.
+function wantRegion(k, fit) {
+  if (!REGIONS[k] || loaded.has(k)) return;
+  if (!accepted) return askToLoad(() => wantRegion(k, fit));
+  loaded.add(k); persistLoaded();
+  startWorker(); worker.postMessage({type: "prepare", region: k});
+  drawRegions(); renderRegionList(); updateCredits();
+  if (fit) map.fitBounds(L.geoJSON(REGIONS[k].geojson).getBounds());
+  setStatus("Loading " + (REGIONS[k].label || k) + " data…");
+}
+function dropRegion(k) {
+  if (!loaded.has(k)) return;
+  loaded.delete(k); persistLoaded();
+  drawRegions(); renderRegionList(); updateCredits();
+}
+// Credits reflect every loaded region's sources.
+function updateCredits() {
+  const ks = [...loaded].filter(k => REGIONS[k]);
+  const cites = (ks.length ? ks.map(k => REGIONS[k].citation || "GBIF.org occurrence download") : ["GBIF.org occurrence download"]);
+  $("#gbifCite").innerHTML = [...new Set(cites)].map(c => esc(c).replace(
+    /https:\/\/doi\.org\/\S+/, m => `<a href="${m}" target="_blank" rel="noopener">${m}</a>`)).join("<br>");
+  const wl = [...new Set(ks.map(k => REGIONS[k].wetlands).filter(Boolean))];
+  if (wl.length) $("#wetCite").textContent = wl.join("; ");
+}
+// The tick-list of regions in the sidebar.
+function renderRegionList() {
+  const el = $("#regionLoad");
+  el.innerHTML = Object.entries(REGIONS).map(([k, r]) =>
+    `<label class="rl"><input type="checkbox" data-k="${esc(k)}"${loaded.has(k) ? " checked" : ""}> ${esc(r.label || k)}</label>`).join("");
+  el.querySelectorAll("input").forEach(cb => cb.onchange = () => {
+    if (cb.checked) { cb.checked = false; wantRegion(cb.dataset.k, true); }   // wantRegion re-renders on success
+    else dropRegion(cb.dataset.k);
+  });
+}
 $("#welcomeOk").onclick = () => {
   accepted = true;
   try { localStorage.setItem(ACCEPT_KEY, "1"); } catch (e) {}
-  $("#welcome").style.display = "none"; startWorker(); prepareRegion();
+  $("#welcome").style.display = "none"; startWorker();
+  const wk = $("#welcomeRegion").value;
+  if (wk && REGIONS[wk]) loaded.add(wk);
+  if (!loaded.size) { const k = Object.keys(REGIONS)[0]; if (k) loaded.add(k); }
+  persistLoaded(); prepareLoaded(); drawRegions(); renderRegionList(); updateCredits();
   const f = afterAccept; afterAccept = null; if (f) f();
 };
 $("#welcomeLater").onclick = () => {
@@ -628,13 +698,28 @@ if (accepted) startWorker(); else askToLoad();
 $("#run").onclick = async () => {
   if (!accepted) return askToLoad(() => $("#run").click());
   finishEdit();
-  const body = {name: $("#name").value, region: $("#region").value};
+  // Home region: where a drawn site sits. If its data isn't loaded, offer to.
+  let home = "";
+  if (!pendingFile && drawn.getLayers().length) {
+    const at = regionAt(drawn.getBounds().getCenter());
+    if (at && !loaded.has(at)) {
+      if (!confirm(`This site is in ${REGIONS[at].label || at}, whose data isn't loaded yet.\nLoad it now? (a one-off download)`))
+        return setStatus(`Load ${REGIONS[at].label || at}'s data to predict here, or draw inside a loaded region.`, true);
+      wantRegion(at);
+    }
+    if (at) home = at;
+  }
+  if (!loaded.size)
+    return setStatus("Load a region's data first — tick it in the list, or click a region on the map.", true);
+  const body = {name: $("#name").value, regions: [...loaded], home};
   if (pendingFile) Object.assign(body, {file_name: pendingFile.name, file_b64: pendingFile.b64});
   else body.geojson = drawn.toGeoJSON();
   $("#busy").style.display = "flex"; $("#run").disabled = true; setStatus("Predicting…");
   try {
     const j = await predict(body);
-    show(j); setStatus(`Done: ${j.units.length > 1 ? j.units.length + " units" : "one unit"}.`);
+    show(j);
+    const pooled = j.regions && j.regions.length > 1 ? `, pooled from ${j.regions.length} regions` : "";
+    setStatus(`Done: ${j.units.length > 1 ? j.units.length + " units" : "one unit"}${pooled}.`);
   } catch (err) { setStatus(err.message, true); }
   finally { $("#busy").style.display = "none"; ready(); }
 };
@@ -1237,7 +1322,7 @@ function attrsTable(u, units, groups, wvar) {
 }
 
 function show(j) {
-  current = j; currentRegion = $("#region").value;
+  current = j; currentRegion = j.region || currentRegion;
   $("#dlCsv").disabled = false; $("#dlGeo").disabled = false; $("#dlCheck").disabled = false; $("#dlReport").disabled = false;
   $("#downloads").classList.remove("off"); $("#dlHint").textContent = "For this prediction.";
   resultLayer.clearLayers(); drawPlots(null);
@@ -1408,52 +1493,31 @@ function drawPlots(s) {
 
 (async () => {
   const site = await (await fetch("site.json")).json();
-  const regions = site.regions; REGIONS = regions;
+  REGIONS = site.regions;
   if (site.version) document.querySelector("#ver").textContent = site.version;
-  // Region: chosen on the welcome note or in the sidebar, remembered in this
-  // browser. Switching shows its boundary and its data credits.
-  const opts = Object.entries(regions).map(([k, r]) => `<option value="${k}">${esc(r.label || k)}</option>`).join("");
-  $("#region").innerHTML = opts; $("#welcomeRegion").innerHTML = opts;
+  // Welcome note's first-region picker.
+  $("#welcomeRegion").innerHTML = Object.entries(REGIONS).map(([k, r]) => `<option value="${esc(k)}">${esc(r.label || k)}</option>`).join("");
   // Bounds covering every region, for the "Regions" overview button
   allRegionsBounds = L.latLngBounds([]);
-  for (const r of Object.values(regions)) geoRings(r.geojson).forEach(ring => ring.forEach(ll => allRegionsBounds.extend(ll)));
-  let activeKey = null;
-  function setRegion(k, fit) {
-    if (!regions[k]) k = Object.keys(regions)[0];
-    if (!k) return;
-    const changed = activeKey && k !== activeKey;
-    activeKey = k;
-    const r = regions[k];
-    $("#region").value = k; $("#welcomeRegion").value = k;
-    try { localStorage.setItem("rightree-region", k); } catch (e) {}
-    drawRegions(k, setRegion);
-    if (fit) map.fitBounds(L.geoJSON(r.geojson).getBounds());
-    document.querySelector("#gbifCite").innerHTML = esc(r.citation || "GBIF.org occurrence download").replace(
-      /https:\/\/doi\.org\/\S+/, m => `<a href="${m}" target="_blank" rel="noopener">${m}</a>`);
-    if (r.wetlands) document.querySelector("#wetCite").textContent = r.wetlands;
-    // A site drawn in the old region no longer belongs here: clear it
-    if (changed && (drawn.getLayers().length || current)) {
-      drawn.clearLayers(); resultLayer.clearLayers(); drawPlots(null); current = null; pendingFile = null;
-      $("#results").innerHTML = EMPTY_RESULTS;
-      $("#downloads").classList.add("off");
-      ["#dlCsv", "#dlGeo", "#dlCheck", "#dlReport"].forEach(id => { $(id).disabled = true; });
-      renderPolyList(); ready();
-      setStatus("Switched to " + (r.label || k) + ". Draw a site inside it.");
-    }
-    prepareRegion();
-  }
-  // Zoom out to all regions so you can click the one you want
+  for (const r of Object.values(REGIONS)) geoRings(r.geojson).forEach(ring => ring.forEach(ll => allRegionsBounds.extend(ll)));
+  // Restore the loaded set (migrating the old single-region setting).
+  let savedLoaded = null;
+  try { savedLoaded = JSON.parse(localStorage.getItem("rightree-loaded") || "null"); } catch (e) {}
+  if (!savedLoaded) { let one = null; try { one = localStorage.getItem("rightree-region"); } catch (e) {} if (one) savedLoaded = [one]; }
+  loaded = new Set((savedLoaded || []).filter(k => REGIONS[k]));
+  const first = [...loaded][0] || Object.keys(REGIONS)[0];
+  if (first) $("#welcomeRegion").value = first;
+  renderRegionList(); drawRegions(); updateCredits();
+  if (allRegionsBounds.isValid())
+    map.fitBounds(loaded.size ? L.geoJSON(REGIONS[first].geojson).getBounds() : allRegionsBounds.pad(0.1));
+  // Zoom out to all regions so you can click the ones you want to load
   const RegionsCtl = L.Control.extend({options: {position: "topleft"},
-    onAdd: () => { const a = L.DomUtil.create("a", "regions-btn"); a.href = "#"; a.title = "Show all regions to switch";
+    onAdd: () => { const a = L.DomUtil.create("a", "regions-btn"); a.href = "#"; a.title = "Show all regions to load";
       a.textContent = "◉ Regions";
       L.DomEvent.on(a, "click", e => { L.DomEvent.stop(e); if (allRegionsBounds.isValid()) map.fitBounds(allRegionsBounds.pad(0.1)); });
       return a; }});
   map.addControl(new RegionsCtl());
-  let saved = null;
-  try { saved = localStorage.getItem("rightree-region"); } catch (e) {}
-  setRegion(saved, true);
-  $("#region").onchange = e => setRegion(e.target.value, true);
-  $("#welcomeRegion").onchange = e => setRegion(e.target.value, true);
+  if (accepted) prepareLoaded();
 })();
 </script>
 </body>

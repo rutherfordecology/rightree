@@ -50,8 +50,8 @@ sys.path.insert(0, "/rightree/scripts")
 import gridio, predict
 gridio.FETCH = lambda p: bytes(fetch_sync(p).to_py())
 
-def run_predict(region, rid, area):
-    sys.argv = ["predict.py", region, rid, area]
+def run_predict(home, pool, rid, area):
+    sys.argv = ["predict.py", home, rid, area, pool]
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
@@ -98,7 +98,8 @@ onmessage = async e => {
   }
   const {body} = e.data;
   try {
-    await prepare(body.region);
+    const regions = body.regions && body.regions.length ? body.regions : [body.region];
+    await Promise.all(regions.map(prepare));
     status("Predicting…");
     const d = new Date(), pad = n => String(n).padStart(2, "0");
     const rid = `${slug(body.name)}-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-` +
@@ -113,7 +114,7 @@ onmessage = async e => {
       area = "/tmp/area.geojson";
       py.FS.writeFile(area, JSON.stringify(body.geojson));
     }
-    const out = JSON.parse(py.globals.get("run_predict")(body.region, rid, area));
+    const out = JSON.parse(py.globals.get("run_predict")(body.home || "", regions.join(","), rid, area));
     if (out.error) postMessage({type: "error", message: out.error});
     else postMessage({type: "result", report: out});
   } catch (err) {

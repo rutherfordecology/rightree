@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.33.0 (December 2026)
+
+- **Load more than one region at once, and pool their records.** Tick the
+  regions in the sidebar (or click them on the map) to load them; their plant
+  records are then pooled into one prediction, so neighbouring regions inform
+  each other — e.g. Hawke's Bay plots can match a Tairāwhiti site. The site
+  still sits in one "home" region (its grid and environmental scaling), and
+  records from a very different climate are dropped by the distance veto, so
+  pooling a far region does no harm.
+- **It's clear which regions' data is loaded.** Loaded regions are un-greyed
+  and tagged "✓ loaded" on the map and ticked in the sidebar list; the rest
+  stay greyed with a "＋ Load" prompt.
+- **No more predicting against the wrong region.** A prediction uses the loaded
+  region the site actually sits in. Draw a site in a region whose data isn't
+  loaded and Rightree offers to load it first instead of predicting against
+  data from somewhere else.
+
 ## v0.32.0 (December 2026)
 
 - **The region you're working in is clear on the map.** Everything outside it
