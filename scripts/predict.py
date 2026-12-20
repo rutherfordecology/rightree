@@ -46,12 +46,13 @@ GZIP = bytes([0x1F, 0x8B])
 GROUPS = {
     "climate": ["temp_meanAnn", "temp_minColdMonth", "precip_ann", "waterBalance_annDeficit",
                 "vpd_oct", "solRad_meanAnn", "wind_meanAnn"],
-    "terrain": ["slope_deg", "aspect_northness", "topo_wetness", "topo_position", "distance_coast"],
+    "terrain": ["slope_deg", "aspect_northness", "aspect_eastness", "topo_wetness", "topo_position", "distance_coast"],
     # soil_chemLims left out: 99.4% one class in Gisborne, so it carries no signal
     "soil": ["soil_drainage", "soil_pH", "soil_age", "soil_particleSize", "soil_acidP",
              "soil_calcium", "soil_induration"],
 }
 SOIL = set(GROUPS["soil"])
+FULL_ASPECT_SLOPE = 10.0         # degrees; aspect counts less on gentler slopes
 WATER = "distance_wetland"          # log-transformed; only inside the GDC region
 VARS = [v for g in GROUPS.values() for v in g] + [WATER]
 WEIGHTS = np.array([1 / len(g) for g in GROUPS.values() for _ in g] + [0.5])
@@ -89,8 +90,15 @@ NATURAL_WETLAND = {"NPS:FW Natural Wetland", "NPS Natural", "Induced",   # GDC s
 
 
 def transform_vals(df):
-    """Log-transform distances so 100 m vs 1 km matters more than 10 vs 11 km."""
+    """Log-transform distances so 100 m vs 1 km matters more than 10 vs 11 km.
+    Scale aspect by slope (full from FULL_ASPECT_SLOPE degrees, none on the
+    flat), so a 1-degree tilt in a town or on a terrace doesn't count as a face."""
     out = df.copy()
+    if "slope_deg" in out:
+        f = (out["slope_deg"] / FULL_ASPECT_SLOPE).clip(0, 1)
+        for c in ("aspect_northness", "aspect_eastness"):
+            if c in out:
+                out[c] = out[c] * f
     for c in ("distance_coast", WATER):
         if c in out:
             out[c] = np.log1p(out[c].clip(lower=0))
