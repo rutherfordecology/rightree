@@ -826,7 +826,7 @@ async function reportMaps(j, region) {
 async function reportDocx(j) {
   const D = await loadDocx();
   const {Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, ShadingType, BorderStyle,
-         AlignmentType, PageNumber, Header, Footer, TabStopType, HeadingLevel} = D;
+         AlignmentType, PageNumber, Header, Footer, TabStopType, PageOrientation} = D;
   const region = REGIONS[currentRegion] || null;
   setStatus("Drawing the maps for the report…");
   const {maps: [nzPng, regPng, sitePng], aroundKm} = await reportMaps(j, region);
@@ -839,14 +839,15 @@ async function reportDocx(j) {
   const FONT = "Calibri", SLATE = "2F4F4F", GREEN = "0A3F26", GREY = "5F6B66", RULE = "C8C8C8";
   const logo = new Uint8Array(await (await fetch(BRAND.logo)).arrayBuffer());
   const hex = u => UNIT_COLOURS[(u - 1) % 4].slice(1);
-  const run = (text, o = {}) => new TextRun({text, font: FONT, size: o.size || 18, bold: o.bold, italics: o.italics, color: o.color, characterSpacing: o.spacing});
+  const run = (text, o = {}) => new TextRun({text, font: o.font || FONT, size: o.size || 18, bold: o.bold, italics: o.italics, color: o.color, characterSpacing: o.spacing});
   const para = (runs, o = {}) => new Paragraph({children: Array.isArray(runs) ? runs : [runs], spacing: {before: o.before ?? 0, after: o.after ?? 80},
     keepNext: o.keepNext, alignment: o.align, border: o.border, tabStops: o.tabs, shading: o.shading});
   const head = (text, o = {}) => para(run(text, {bold: true, size: o.size || 26, color: o.color || SLATE}), {before: o.before ?? 240, after: 100, keepNext: true});
   const none = {style: BorderStyle.NONE, size: 0, color: "FFFFFF"};
   const thin = {style: BorderStyle.SINGLE, size: 2, color: RULE};
-  // A4 with 15 mm margins: 11906 - 2 * 850 = 10206 twips across
-  const PAGE_M = 850, W = 11906 - 2 * PAGE_M;
+  // A4 with 15 mm margins: 11906 - 2 * 850 = 10206 twips across (portrait),
+  // 16838 - 2 * 850 = 15138 (landscape, for the species lists)
+  const PAGE_M = 850, W = 11906 - 2 * PAGE_M, WL = 16838 - 2 * PAGE_M;
   const margins = {top: 30, bottom: 30, left: 60, right: 60};
   const cell = (children, w, o = {}) => new TableCell({children: Array.isArray(children) ? children : [children],
     width: {size: w, type: WidthType.DXA}, margins, borders: o.borders || {top: none, left: none, right: none, bottom: thin},
@@ -856,15 +857,15 @@ async function reportDocx(j) {
 
   // ── Header and footer: Rutherford Ecology on every page
   const LH = 30, band = {top: none, left: none, right: none, bottom: none};
-  const header = new Header({children: [new Table({width: {size: W, type: WidthType.DXA}, columnWidths: [Math.floor(W / 2), W - Math.floor(W / 2)],
+  const makeHeader = W => { const a = Math.floor(W / 2); return new Header({children: [new Table({width: {size: W, type: WidthType.DXA}, columnWidths: [a, W - a],
     rows: [new TableRow({cantSplit: true, children: [
-      new TableCell({width: {size: Math.floor(W / 2), type: WidthType.DXA}, borders: band, verticalAlign: "center",
+      new TableCell({width: {size: a, type: WidthType.DXA}, borders: band, verticalAlign: "center",
         shading: {type: ShadingType.CLEAR, color: "auto", fill: GREEN}, margins: {top: 120, bottom: 120, left: 200, right: 0},
         children: [para(run(BRAND.url, {size: 16, color: "FFFFFF"}), {after: 0})]}),
-      new TableCell({width: {size: W - Math.floor(W / 2), type: WidthType.DXA}, borders: band, verticalAlign: "center",
+      new TableCell({width: {size: W - a, type: WidthType.DXA}, borders: band, verticalAlign: "center",
         shading: {type: ShadingType.CLEAR, color: "auto", fill: GREEN}, margins: {top: 120, bottom: 120, left: 0, right: 200},
-        children: [para(img(logo, Math.round(LH * BRAND.logoW / BRAND.logoH), LH, "png"), {after: 0, align: AlignmentType.RIGHT})]})]})]})]});
-  const footer = new Footer({children: [para([run("Rightree native plant report: " + site + "\t", {size: 15, color: GREY}),
+        children: [para(img(logo, Math.round(LH * BRAND.logoW / BRAND.logoH), LH, "png"), {after: 0, align: AlignmentType.RIGHT})]})]})]})]}); };
+  const makeFooter = W => new Footer({children: [para([run("Rightree native plant report: " + site + "\t", {size: 15, color: GREY}),
     new TextRun({children: [PageNumber.CURRENT], font: FONT, size: 15, color: GREY})], {after: 0, tabs: [{type: TabStopType.RIGHT, position: W}],
     border: {top: {style: BorderStyle.SINGLE, size: 6, color: SLATE, space: 4}}})]});
 
@@ -935,58 +936,84 @@ async function reportDocx(j) {
     para(run("Medians over each unit's 100 m cells. Climate, terrain and soil count equally in the match; distance to a natural wetland adds " +
       "half a group." + (multi ? " Rows marked ► and in bold are what separates the units." : ""), {size: 15, color: GREY}), {before: 60, after: 120}));
 
-  // ── Species lists: Expected and Likely, a marked cut-off, then Possible
-  body.push(head("Species lists"));
-  body.push(para([run("Each list comes from the most similar survey plots (NVS) and records (iNaturalist, herbaria) in the region. ", {size: 17}),
-    run("Expected", {bold: true, size: 17}), run(": in 40% or more of the similar plots. ", {size: 17}),
-    run("Likely", {bold: true, size: 17}), run(": in 15% or more (at least 2 plots), or 3 or more records. ", {size: 17}),
-    run("Possible", {bold: true, size: 17}), run(": one plot or one or two records; it can grow there, but don't count on it. ", {size: 17}),
-    run("In each table a heavy green CUT-OFF line separates expected and likely species (above) from possible ones (below, in grey). ", {size: 17, bold: true, color: GREEN}),
-    run("Layers: C canopy, S subcanopy, U understorey, G ground cover, O climber or epiphyte. † threatened or at risk (NZTCS).", {size: 17})], {after: 120}));
-  const sw = [3100, 3000, 1250, 1150];
-  sw.push(W - sw.reduce((a, b) => a + b, 0));
-  for (const u of j.units) {
-    if (multi) body.push(para([run("■ ", {color: hex(u.unit), size: 28}), run("Unit " + u.unit + " · " + u.ha.toLocaleString() + " ha", {bold: true, size: 24, color: SLATE})],
-      {before: 240, after: 60, keepNext: true}));
-    for (const s of j.stages.filter(x => x.unit === u.unit)) {
-      const name = STAGE_SHORT[s.stage] || s.stage;
-      body.push(para([run(name, {bold: true, size: 21, color: SLATE}),
-        run(s.enough ? (s.tier === "close" ? "   Close matches" : "   Best available: no close matches, treat as a lead") : "", {size: 16, color: s.tier === "close" ? SLATE : GREY, bold: true})],
-        {before: 180, after: 20, keepNext: true}));
-      body.push(para(run((STAGE_HELP[name] || "") + ` Evidence: ${s.n_plots} plots and ${s.n_obs} records within ${s.limit}.`, {size: 15, color: GREY}), {after: 60, keepNext: true}));
-      if (!s.enough) { body.push(para(run("Not enough similar sites for a list, even allowing weaker matches.", {italics: true, size: 17}), {after: 80})); continue; }
-      const all = j.species.filter(r => r.unit === s.unit && r.stage === s.stage);
-      const usePlots = all.some(r => r.plot_freq > 0);
-      const rated = all.map(r => ({r, lk: likelihood(r, s)}));
-      const above = rated.filter(x => x.lk !== "Possible"), below = rated.filter(x => x.lk === "Possible");
-      const hdr = new TableRow({tableHeader: true, cantSplit: true, children: ["Name", "Scientific name", "Likelihood", usePlots ? "% of plots" : "% of records", "Layers"]
-        .map((h, i) => cell(para(run(h, {bold: true, size: 15, color: "FFFFFF"}), {after: 0, align: i === 3 ? AlignmentType.RIGHT : undefined}), sw[i], {fill: SLATE}))});
-      const spRow = ({r, lk}) => {
-        const dim = lk === "Possible" ? GREY : undefined, v = usePlots ? r.plot_freq : r.obs_share, ls = layersOf(r);
-        const nm = r.common_name || r.maori_name || "";
-        const sci = [run(r.species, {italics: true, size: 16, color: dim})];
-        if (THREAT(r.category)) sci.push(run(" † " + r.category, {size: 13, bold: true, color: dim}));
-        return new TableRow({cantSplit: true, children: [
-          cell(para(run(nm, {size: 16, color: dim}), {after: 0}), sw[0]),
-          cell(para(sci, {after: 0}), sw[1]),
-          cell(para(run(lk, {size: 16, bold: lk === "Expected", color: dim}), {after: 0}), sw[2]),
-          cell(para(run(pct(v) || (usePlots && r.obs_share ? pct(r.obs_share) + " rec." : "—"), {size: 16, color: dim}), {after: 0, align: AlignmentType.RIGHT}), sw[3]),
-          cell(para(run(LAYERS.filter(([k]) => ls.has(k)).map(l => l[1]).join(" "), {size: 16, color: dim}), {after: 0}), sw[4])]});
-      };
-      const thick = {style: BorderStyle.SINGLE, size: 24, color: GREEN};
-      const cut = new TableRow({cantSplit: true, children: [cell(para([run("CUT-OFF", {bold: true, size: 16, color: GREEN, spacing: 30}),
-        run("   ▲ " + above.length + " expected and likely    ▼ " + (below.length ? below.length + " possible only" : "no possible species"), {bold: true, size: 16, color: GREEN})],
-        {after: 0}), W, {span: 5, borders: {top: thick, bottom: thick, left: none, right: none}})]});
-      body.push(new Table({width: {size: W, type: WidthType.DXA}, columnWidths: sw,
-        rows: [hdr, ...above.map(spRow), cut, ...below.map(spRow)]}), para(run(""), {after: 60}));
+  // ── Species lists (landscape): one list per stage for the whole site, a
+  // likelihood column for each unit and a tick for each layer the plant fills.
+  // Expected and Likely (in any unit) above a marked cut-off, Possible below.
+  const body2 = [];
+  const sz = 17;
+  body2.push(head("Species lists", {before: 0}));
+  body2.push(para([run("One list for each stage, covering the whole site. Each comes from the most similar survey plots (NVS) and records " +
+    "(iNaturalist, herbaria) in the region" + (multi ? ", matched for each unit separately; the unit columns give the species' likelihood in each unit. " : ". "), {size: sz}),
+    run("Expected", {bold: true, size: sz}), run(": in 40% or more of the similar plots. ", {size: sz}),
+    run("Likely", {bold: true, size: sz}), run(": in 15% or more (at least 2 plots), or 3 or more records. ", {size: sz}),
+    run("Possible", {bold: true, size: sz}), run(": one plot or one or two records; it can grow there, but don't count on it. ", {size: sz}),
+    run("The heavy green CUT-OFF line in each table separates species that are expected or likely" + (multi ? " in at least one unit" : "") +
+      " (above) from those that are only possible (below, in grey). ", {size: sz, bold: true, color: GREEN}),
+    run("Percentages are the share of similar plots that recorded the species (or of records, marked rec.). Ticks show the layers a plant fills. " +
+      "† threatened or at risk (NZTCS).", {size: sz})], {after: 160}));
+  const LAYER_NAMES = {canopy: "Canopy", subcanopy: "Subcanopy", understorey: "Understorey", ground: "Ground cover", other: "Climber or epiphyte"};
+  const nameW = 2700, sciW = 3300, unitW = multi ? 1500 : 1700;
+  const layW = Math.floor((WL - nameW - sciW - unitW * nU) / LAYERS.length);
+  const sw = [nameW, sciW, ...Array(nU).fill(unitW), ...Array(LAYERS.length).fill(layW)];
+  const nCols = sw.length, tw = sw.reduce((a, b) => a + b, 0);
+  const stageNames = [...new Set(j.stages.map(s => STAGE_SHORT[s.stage] || s.stage))];
+  for (const name of stageNames) {
+    const byUnit = new Map(j.stages.filter(s => (STAGE_SHORT[s.stage] || s.stage) === name).map(s => [s.unit, s]));
+    body2.push(para(run(name, {bold: true, size: 24, color: SLATE}), {before: 240, after: 20, keepNext: true}));
+    const ev = j.units.map(u => { const s = byUnit.get(u.unit);
+      const t = !s ? "no list" : !s.enough ? "not enough similar sites" :
+        (s.tier === "close" ? "close matches" : "best available, no close matches") + `, ${s.n_plots} plots and ${s.n_obs} records`;
+      return (multi ? "Unit " + u.unit + ": " : "Evidence: ") + t; }).join(" · ");
+    body2.push(para(run((STAGE_HELP[name] || "") + " " + ev + ".", {size: 15, color: GREY}), {after: 60, keepNext: true}));
+    // Merge the units' lists: each species once, with its likelihood per unit
+    const sp = new Map();
+    for (const [unit, s] of byUnit) {
+      if (!s.enough) continue;
+      const rows = j.species.filter(r => r.unit === unit && r.stage === s.stage);
+      const usePlots = rows.some(r => r.plot_freq > 0);
+      for (const r of rows) {
+        const e = sp.get(r.species) || {r, per: {}, best: 9, top: 0};
+        const lk = likelihood(r, s), v = usePlots ? r.plot_freq : r.obs_share;
+        e.per[unit] = {lk, txt: pct(v) ? pct(v) + (usePlots ? "" : " rec.") : (usePlots && r.obs_share ? pct(r.obs_share) + " rec." : "")};
+        e.best = Math.min(e.best, LK_RANK[lk]); e.top = Math.max(e.top, r.plot_freq || r.obs_share / 10);
+        sp.set(r.species, e);
+      }
     }
+    if (!sp.size) { body2.push(para(run("Not enough similar sites for a list, even allowing weaker matches.", {italics: true, size: sz}), {after: 80})); continue; }
+    const list = [...sp.values()].sort((a, b) => a.best - b.best || b.top - a.top);
+    const above = list.filter(e => e.best < LK_RANK.Possible), below = list.filter(e => e.best === LK_RANK.Possible);
+    const th = (t, w, mid) => cell(para(run(t, {bold: true, size: 15, color: "FFFFFF"}), {after: 0, align: mid ? AlignmentType.CENTER : undefined}), w, {fill: SLATE, valign: "bottom"});
+    const hdr = new TableRow({tableHeader: true, cantSplit: true, children: [th("Name", nameW), th("Scientific name", sciW),
+      ...j.units.map(u => th(multi ? "Unit " + u.unit : "Likelihood", unitW, true)),
+      ...LAYERS.map(([k]) => th(LAYER_NAMES[k], layW, true))]});
+    const row = e => {
+      const r = e.r, dim = e.best === LK_RANK.Possible ? GREY : undefined, ls = layersOf(r);
+      const sci = [run(r.species, {italics: true, size: 16, color: dim})];
+      if (THREAT(r.category)) sci.push(run(" † " + r.category, {size: 13, bold: true, color: dim}));
+      return new TableRow({cantSplit: true, children: [
+        cell(para(run(r.common_name || r.maori_name || "", {size: 16, color: dim}), {after: 0}), nameW),
+        cell(para(sci, {after: 0}), sciW),
+        ...j.units.map(u => { const x = e.per[u.unit];
+          return cell(para(x ? [run(x.lk, {size: 16, bold: x.lk === "Expected", color: x.lk === "Possible" ? GREY : undefined}),
+            ...(x.txt ? [run("  " + x.txt, {size: 13, color: GREY})] : [])] : [run("—", {size: 16, color: RULE})], {after: 0, align: AlignmentType.CENTER}), unitW); }),
+        ...LAYERS.map(([k]) => cell(para(run(ls.has(k) ? "✓" : "", {size: 18, bold: true, color: dim || SLATE, font: "Segoe UI Symbol"}),
+          {after: 0, align: AlignmentType.CENTER}), layW))]});
+    };
+    const thick = {style: BorderStyle.SINGLE, size: 24, color: GREEN};
+    const cut = new TableRow({cantSplit: true, children: [cell(para([run("CUT-OFF", {bold: true, size: 16, color: GREEN, spacing: 30}),
+      run("   ▲ " + above.length + " expected or likely" + (multi ? " in at least one unit" : "") + "    ▼ " +
+        (below.length ? below.length + " possible only" : "no possible species"), {bold: true, size: 16, color: GREEN})],
+      {after: 0}), tw, {span: nCols, borders: {top: thick, bottom: thick, left: none, right: none}})]});
+    body2.push(new Table({width: {size: tw, type: WidthType.DXA}, columnWidths: sw,
+      rows: [hdr, ...above.map(row), cut, ...below.map(row)]}), para(run(""), {after: 60}));
   }
 
   // ── Method and sources
-  body.push(head("About these lists", {size: 20}),
+  body2.push(head("About these lists", {size: 20}),
     para(run(`Similar means within ${j.max_d} on a 0–1 scale across climate, terrain and soil, and not far off in temperature, frost, rainfall or ` +
       `distance to the coast; best-available lists go out to ${j.fallback_d}. Records on or near the site were left out so existing plantings don't ` +
-      "feed the list. Many NVS plots are decades old. Natives only. Check the lists on the ground before planting or reporting.", {size: 16}), {after: 80}),
+      "feed the list. Layers are set by genus from a hand-made table; a plant can fill more than one. Many NVS plots are decades old. Natives only. " +
+      "Check the lists on the ground before planting or reporting.", {size: 16}), {after: 80}),
     para(run("Sources: GBIF.org occurrence download" + (region && region.doi ? " doi:" + region.doi : "") + " (NVS, iNaturalist NZ, NZ herbaria); " +
       "environment: NZEnvDS v1.1; land cover: LCDB v6; wetlands: " + (region && region.wetlands || "FENZ") + "; potential ecosystems: Eco-index Ecosystem " +
       "Projector (CC BY 4.0); names and threat status: NZTCS; aerial imagery Esri, Maxar, Earthstar Geographics. Made with Rightree " + ver +
@@ -995,8 +1022,12 @@ async function reportDocx(j) {
   const doc = new Document({
     creator: "Rutherford Ecology", title: "Native plant report: " + site,
     styles: {default: {document: {run: {font: FONT, size: 18}}}},
-    sections: [{properties: {page: {size: {width: 11906, height: 16838}, margin: {top: PAGE_M, bottom: PAGE_M, left: PAGE_M, right: PAGE_M, header: 400, footer: 400}}},
-      headers: {default: header}, footers: {default: footer}, children: body}],
+    sections: [
+      {properties: {page: {size: {width: 11906, height: 16838}, margin: {top: PAGE_M, bottom: PAGE_M, left: PAGE_M, right: PAGE_M, header: 400, footer: 400}}},
+       headers: {default: makeHeader(W)}, footers: {default: makeFooter(W)}, children: body},
+      {properties: {page: {size: {width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE},
+       margin: {top: PAGE_M, bottom: PAGE_M, left: PAGE_M, right: PAGE_M, header: 400, footer: 400}}},
+       headers: {default: makeHeader(WL)}, footers: {default: makeFooter(WL)}, children: body2}],
   });
   return Packer.toBlob(doc);
 }

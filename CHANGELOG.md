@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.27.0 (December 2026)
+
+- **Report species lists: one list per stage, on landscape pages.** Instead
+  of separate lists for each unit, each stage (mature forest, regenerating,
+  open ground, wetland) has one list for the whole site, with a column for
+  each unit giving the species' likelihood and share of plots there. Layers
+  are spelled out (Canopy, Subcanopy, Understorey, Ground cover, Climber or
+  epiphyte) with a tick for each the plant fills, in place of C S U G O.
+  The cut-off line now separates species expected or likely in at least one
+  unit from those only possible anywhere.
+
 ## v0.26.0 (December 2026)
 
 - **Report maps on aerial photos, in even steps.** The three maps are now the
