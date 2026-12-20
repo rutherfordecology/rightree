@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.24.0 (December 2026)
+
+- **East–west aspect.** Eastness (−1 west-facing, +1 east-facing) joins
+  northness in the terrain inputs, so the terrain group now has six. Every
+  record already carried it; the tiles and regional ranges are remade.
+- **Aspect counts for less on gentle slopes.** Northness and eastness are
+  scaled by slope: in full from 10°, down to nothing on flat ground. Before,
+  a 1° tilt in a town or on a river terrace counted as a face, and with
+  eastness added a flat site near Alexandra split into four units by aspect
+  alone. It now splits into two, the same as in v0.23.0.
+
 ## v0.23.0 (December 2026)
 
 - **Otago.** Ōtākou is the fourth region, the whole of it: GBIF download
